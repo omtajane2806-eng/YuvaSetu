@@ -188,6 +188,48 @@ function initTables(db: Database): void {
   try {
     db.run(`ALTER TABLE live_sessions ADD COLUMN google_event_id TEXT`);
   } catch (_e) {}
+  try {
+    db.run(`ALTER TABLE live_sessions ADD COLUMN host_google_account TEXT`);
+  } catch (_e) {}
+  try {
+    db.run(`ALTER TABLE live_sessions ADD COLUMN conference_status TEXT DEFAULT 'NEEDS_REPAIR'`);
+  } catch (_e) {}
+  try {
+    db.run(`ALTER TABLE live_sessions ADD COLUMN idempotency_key TEXT`);
+  } catch (_e) {}
+
+  try {
+    db.run(`CREATE INDEX IF NOT EXISTS idx_live_sessions_google_event ON live_sessions(google_event_id)`);
+    db.run(`CREATE UNIQUE INDEX IF NOT EXISTS idx_live_sessions_idempotency ON live_sessions(idempotency_key) WHERE idempotency_key IS NOT NULL`);
+  } catch (_e) {}
+
+  // Audit existing live_sessions rows without deleting or altering titles/dates/participants:
+  // Flag any fabricated/placeholder/empty Meet URL (e.g. yvs-live-room, /new) as NEEDS_REPAIR.
+  try {
+    const existingSessions = queryAll<{
+      id: string;
+      meeting_url: string | null;
+      google_event_id: string | null;
+      conference_status: string | null;
+    }>(db, `SELECT id, meeting_url, google_event_id, conference_status FROM live_sessions`);
+    const meetCodeRegex = /^https:\/\/meet\.google\.com\/[a-z]{3}-[a-z]{4}-[a-z]{3}$/;
+    const blockedRegex = /^https:\/\/meet\.google\.com\/(new|yvs-|vds-|xxx-yyyy-zzz|xyz-abcd-efg)/i;
+
+    for (const s of existingSessions) {
+      const url = (s.meeting_url || '').trim().toLowerCase().replace(/\/+$/, '');
+      const isValidFormat = meetCodeRegex.test(url) && !blockedRegex.test(url);
+      if (!isValidFormat) {
+        if (s.conference_status !== 'NEEDS_REPAIR') {
+          db.run(`UPDATE live_sessions SET conference_status = 'NEEDS_REPAIR' WHERE id = ?`, [s.id]);
+        }
+      } else if (!s.conference_status || s.conference_status === 'NEEDS_REPAIR') {
+        const nextStatus = s.google_event_id ? 'CREATED' : 'MANUAL_VERIFIED';
+        db.run(`UPDATE live_sessions SET conference_status = ? WHERE id = ?`, [nextStatus, s.id]);
+      }
+    }
+  } catch (err) {
+    console.warn('Live sessions conference audit skipped:', err);
+  }
 
   // 4. Session Participation table
   db.run(`
@@ -481,6 +523,45 @@ function initTables(db: Database): void {
     );
     CREATE INDEX IF NOT EXISTS idx_login_rate_limits ON login_rate_limits(identifier);
   `);
+
+  // 20. Durable Avatar Binary Store (Local-disk backup so avatars survive missing upload dirs when DB persists)
+  db.run(`
+    CREATE TABLE IF NOT EXISTS user_avatars (
+      filename TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      mime_type TEXT NOT NULL,
+      data_base64 TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    );
+    CREATE INDEX IF NOT EXISTS idx_user_avatars_user ON user_avatars(user_id);
+  `);
+
+  // Backfill user_avatars for any existing local avatar files so previously uploaded photos are also self-healing
+  try {
+    const usersWithLocalAvatars = queryAll<{ id: string; avatar_url: string }>(
+      db,
+      `SELECT id, avatar_url FROM users WHERE avatar_url LIKE '/api/media/avatars/%'`
+    );
+    const avatarsDir = path.join(DATA_DIR, 'uploads', 'avatars');
+    for (const u of usersWithLocalAvatars) {
+      const filename = path.basename(u.avatar_url);
+      const existing = queryOne(db, `SELECT filename FROM user_avatars WHERE filename = ?`, [filename]);
+      if (existing) continue;
+      const diskPath = path.join(avatarsDir, filename);
+      if (fs.existsSync(diskPath)) {
+        const ext = path.extname(filename).toLowerCase();
+        const mimeType = ext === '.png' ? 'image/png' : ext === '.webp' ? 'image/webp' : 'image/jpeg';
+        const dataBase64 = fs.readFileSync(diskPath).toString('base64');
+        db.run(
+          `INSERT OR IGNORE INTO user_avatars (filename, user_id, mime_type, data_base64, created_at) VALUES (?, ?, ?, ?, ?)`,
+          [filename, u.id, mimeType, dataBase64, new Date().toISOString()]
+        );
+      }
+    }
+  } catch (err) {
+    console.warn('Avatar backfill skipped:', err);
+  }
 }
 
 // Helper query wrappers for sql.js

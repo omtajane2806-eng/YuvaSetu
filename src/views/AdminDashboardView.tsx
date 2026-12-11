@@ -22,6 +22,12 @@ import { AdminActivityFeed } from '../components/admin/AdminActivityFeed';
 import { AdminMarketplacePanel } from '../components/marketplace/AdminMarketplacePanel';
 import { AdminProfilePhotoSection } from '../components/admin/AdminProfilePhotoSection';
 import {
+  acquireGoogleCalendarAccessToken,
+  clearGoogleCalendarAccessToken,
+  getStoredGoogleCalendarEmail,
+} from '../services/firebaseAuth';
+import { validateGenuineGoogleMeetUrl, isSessionMeetReady } from '../utils/meetUrlValidator';
+import {
   ShieldCheck,
   BookOpen,
   CheckCircle2,
@@ -279,6 +285,11 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   const [editingSession, setEditingSession] = useState<LiveSessionItem | null>(null);
   const [isSubmittingSession, setIsSubmittingSession] = useState(false);
   const [sessionModalError, setSessionModalError] = useState<string | null>(null);
+  const [sessionCreationMode, setSessionCreationMode] = useState<'google_auto' | 'manual'>('google_auto');
+  const [sessionIdempotencyKey, setSessionIdempotencyKey] = useState<string>('');
+  const [adminGoogleEmail, setAdminGoogleEmail] = useState<string | null>(() => getStoredGoogleCalendarEmail());
+  const [repairingSessionId, setRepairingSessionId] = useState<string | null>(null);
+  const [startingSessionId, setStartingSessionId] = useState<string | null>(null);
   const [sessionFormData, setSessionFormData] = useState({
     title: '',
     description: '',
@@ -287,7 +298,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
     date: new Date().toISOString().split('T')[0],
     startTime: '18:30',
     duration: '60 mins',
-    sessionUrl: 'https://meet.google.com/yvs-live-room',
+    sessionUrl: '',
     status: 'SCHEDULED' as SessionStatus,
     isPublished: true,
     tags: 'Live Session, Q&A, Doubt Clearing',
@@ -628,11 +639,12 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
         date: session.date,
         startTime: session.startTime,
         duration: session.duration,
-        sessionUrl: session.sessionUrl,
+        sessionUrl: validateGenuineGoogleMeetUrl(session.sessionUrl).valid ? session.sessionUrl : '',
         status: session.status,
         isPublished: session.isPublished ?? true,
         tags: session.tags ? session.tags.join(', ') : 'Live Session, Q&A',
       });
+      setSessionCreationMode(isSessionMeetReady(session) ? 'manual' : 'google_auto');
     } else {
       setEditingSession(null);
       setSessionFormData({
@@ -643,15 +655,24 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
         date: new Date().toISOString().split('T')[0],
         startTime: '18:30',
         duration: '60 mins',
-        sessionUrl: 'https://meet.google.com/yvs-live-room',
+        sessionUrl: '',
         status: 'SCHEDULED',
         isPublished: true,
         tags: 'Live Session, Doubt Clearing',
       });
+      setSessionCreationMode('google_auto');
     }
+    setSessionIdempotencyKey(`admin-meet-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`);
+    setAdminGoogleEmail(getStoredGoogleCalendarEmail());
     setSessionModalError(null);
     setIsSubmittingSession(false);
     setIsSessionModalOpen(true);
+  };
+
+  const acquireTokenWithRetry = async (forcePrompt = false) => {
+    const tokenData = await acquireGoogleCalendarAccessToken(forcePrompt);
+    setAdminGoogleEmail(tokenData.email || getStoredGoogleCalendarEmail());
+    return tokenData;
   };
 
   const handleSaveSession = async (e?: React.FormEvent | React.MouseEvent) => {
@@ -673,23 +694,6 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
       return;
     }
 
-    const sessionUrl = sessionFormData.sessionUrl.trim();
-    if (!sessionUrl) {
-      setSessionModalError('Meeting URL is required. Please provide a valid Google Meet link.');
-      return;
-    }
-
-    try {
-      const parsed = new URL(sessionUrl);
-      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-        setSessionModalError('Meeting URL must begin with https:// or http://.');
-        return;
-      }
-    } catch {
-      setSessionModalError('Please enter a valid URL (e.g. https://meet.google.com/xxx-yyyy-zzz).');
-      return;
-    }
-
     const tagsArray = sessionFormData.tags
       .split(',')
       .map((t) => t.trim())
@@ -699,33 +703,122 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
 
     try {
       if (editingSession) {
-        await sessionRoomService.updateLiveSessionAsync(editingSession.id, {
+        if (sessionCreationMode === 'google_auto' && !isSessionMeetReady(editingSession)) {
+          // Repair existing session with a genuine Google Calendar Meet link while preserving details
+          let tokenData = await acquireTokenWithRetry(false);
+          try {
+            await sessionRoomService.repairGoogleMeetSessionAsync(editingSession.id, tokenData.accessToken);
+          } catch (repairErr: any) {
+            if (String(repairErr?.message || '').toLowerCase().includes('expired') || String(repairErr?.message || '').includes('401')) {
+              clearGoogleCalendarAccessToken();
+              tokenData = await acquireTokenWithRetry(true);
+              await sessionRoomService.repairGoogleMeetSessionAsync(editingSession.id, tokenData.accessToken);
+            } else {
+              throw repairErr;
+            }
+          }
+          await sessionRoomService.updateLiveSessionAsync(editingSession.id, {
+            title,
+            description: sessionFormData.description.trim(),
+            subject,
+            topic: sessionFormData.topic.trim() || subject,
+            date: sessionFormData.date.trim() || new Date().toISOString().split('T')[0],
+            startTime: sessionFormData.startTime.trim() || '18:30',
+            duration: sessionFormData.duration || '60 mins',
+            status: sessionFormData.status,
+            isPublished: sessionFormData.isPublished,
+            tags: tagsArray,
+          });
+          showToast(`Updated & generated genuine Google Meet for "${title}"`);
+        } else {
+          const sessionUrl = sessionFormData.sessionUrl.trim();
+          const urlValidation = validateGenuineGoogleMeetUrl(sessionUrl);
+          if (!urlValidation.valid || !urlValidation.normalizedUrl) {
+            setSessionModalError(
+              urlValidation.reason ||
+                'Please enter a genuine Google Meet URL (https://meet.google.com/xxx-yyyy-zzz) or use Official Google Calendar API.'
+            );
+            setIsSubmittingSession(false);
+            return;
+          }
+
+          await sessionRoomService.updateLiveSessionAsync(editingSession.id, {
+            title,
+            description: sessionFormData.description.trim(),
+            subject,
+            topic: sessionFormData.topic.trim() || subject,
+            date: sessionFormData.date.trim() || new Date().toISOString().split('T')[0],
+            startTime: sessionFormData.startTime.trim() || '18:30',
+            duration: sessionFormData.duration || '60 mins',
+            sessionUrl: urlValidation.normalizedUrl,
+            status: sessionFormData.status,
+            isPublished: sessionFormData.isPublished,
+            tags: tagsArray,
+          });
+          showToast(`Updated live session "${title}"`);
+        }
+      } else if (sessionCreationMode === 'google_auto') {
+        let tokenData = await acquireTokenWithRetry(false);
+        const createPayload = {
           title,
-          description: sessionFormData.description.trim(),
+          description:
+            sessionFormData.description.trim() ||
+            `Live academic session on ${subject} hosted by ${currentUser?.name || 'Administrator'}.`,
           subject,
           topic: sessionFormData.topic.trim() || subject,
+          hostName: currentUser?.name || 'Administrator',
+          hostEmail: tokenData.email || currentUser?.email || '',
+          hostId: currentUser?.id || '',
           date: sessionFormData.date.trim() || new Date().toISOString().split('T')[0],
           startTime: sessionFormData.startTime.trim() || '18:30',
           duration: sessionFormData.duration || '60 mins',
-          sessionUrl,
-          status: sessionFormData.status,
-          isPublished: sessionFormData.isPublished,
-          tags: tagsArray,
-        });
-        showToast(`Updated live session "${title}"`);
+          audience: 'All YuvaSetu Students',
+          googleAccessToken: tokenData.accessToken,
+          idempotencyKey: sessionIdempotencyKey,
+        };
+
+        try {
+          await sessionRoomService.createGoogleMeetSessionAsync(createPayload);
+        } catch (createErr: any) {
+          if (String(createErr?.message || '').toLowerCase().includes('expired') || String(createErr?.message || '').includes('401')) {
+            clearGoogleCalendarAccessToken();
+            tokenData = await acquireTokenWithRetry(true);
+            await sessionRoomService.createGoogleMeetSessionAsync({
+              ...createPayload,
+              hostEmail: tokenData.email || createPayload.hostEmail,
+              googleAccessToken: tokenData.accessToken,
+            });
+          } else {
+            throw createErr;
+          }
+        }
+        showToast(`Created genuine Google Meet session "${title}"`);
       } else {
+        const sessionUrl = sessionFormData.sessionUrl.trim();
+        const urlValidation = validateGenuineGoogleMeetUrl(sessionUrl);
+        if (!urlValidation.valid || !urlValidation.normalizedUrl) {
+          setSessionModalError(
+            urlValidation.reason ||
+              'Please enter a genuine Google Meet URL (https://meet.google.com/xxx-yyyy-zzz) or use Official Google Calendar API.'
+          );
+          setIsSubmittingSession(false);
+          return;
+        }
+
         await sessionRoomService.createLiveSessionAsync({
           title,
-          description: sessionFormData.description.trim() || `Live academic session on ${subject} hosted by ${currentUser?.name || 'Om Tajane'}.`,
+          description:
+            sessionFormData.description.trim() ||
+            `Live academic session on ${subject} hosted by ${currentUser?.name || 'Administrator'}.`,
           subject,
           topic: sessionFormData.topic.trim() || subject,
-          hostName: currentUser?.name || 'Om Tajane',
-          hostEmail: currentUser?.email || 'omtajane2806@gmail.com',
-          hostId: currentUser?.id || 'user-admin-om',
+          hostName: currentUser?.name || 'Administrator',
+          hostEmail: currentUser?.email || '',
+          hostId: currentUser?.id || '',
           date: sessionFormData.date.trim() || new Date().toISOString().split('T')[0],
           startTime: sessionFormData.startTime.trim() || '18:30',
           duration: sessionFormData.duration || '60 mins',
-          sessionUrl,
+          sessionUrl: urlValidation.normalizedUrl,
           status: sessionFormData.status,
           isPublished: sessionFormData.isPublished,
           tags: tagsArray,
@@ -737,18 +830,72 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
       setIsSessionModalOpen(false);
     } catch (err: any) {
       console.error('Failed to save session:', err);
-      setSessionModalError(err?.message || 'Failed to schedule live session. Please check your network and inputs.');
+      setSessionModalError(
+        err?.message || 'Failed to schedule live session. Please verify Google Calendar authorization and inputs.'
+      );
     } finally {
       setIsSubmittingSession(false);
     }
   };
 
-  const handleToggleSessionStatus = (session: LiveSessionItem) => {
-    const nextStatus: SessionStatus =
-      session.status === 'SCHEDULED' ? 'LIVE' : session.status === 'LIVE' ? 'ENDED' : 'SCHEDULED';
-    sessionRoomService.setSessionStatus(session.id, nextStatus);
-    refreshSessions();
-    showToast(`Live session status changed to ${nextStatus}`);
+  const handleRepairSessionMeet = async (session: LiveSessionItem) => {
+    if (repairingSessionId) return;
+    setRepairingSessionId(session.id);
+    try {
+      let tokenData = await acquireTokenWithRetry(false);
+      try {
+        await sessionRoomService.repairGoogleMeetSessionAsync(session.id, tokenData.accessToken);
+      } catch (err: any) {
+        if (String(err?.message || '').toLowerCase().includes('expired') || String(err?.message || '').includes('401')) {
+          clearGoogleCalendarAccessToken();
+          tokenData = await acquireTokenWithRetry(true);
+          await sessionRoomService.repairGoogleMeetSessionAsync(session.id, tokenData.accessToken);
+        } else {
+          throw err;
+        }
+      }
+      await refreshSessions();
+      showToast(`Repaired "${session.title}" with a genuine Google Meet conference URL`);
+    } catch (err: any) {
+      showToast(err?.message || 'Unable to repair session. Please authorize Google Calendar.');
+    } finally {
+      setRepairingSessionId(null);
+    }
+  };
+
+  const handleToggleSessionStatus = async (session: LiveSessionItem) => {
+    if (startingSessionId) return;
+    if (session.status === 'LIVE') {
+      try {
+        await sessionRoomService.updateLiveSessionAsync(session.id, { status: 'COMPLETED' });
+        await refreshSessions();
+        showToast(`Live session "${session.title}" ended`);
+      } catch (err: any) {
+        showToast(err?.message || 'Failed to end live session.');
+      }
+      return;
+    }
+
+    if (!isSessionMeetReady(session)) {
+      showToast(
+        'Cannot start session: invalid or missing Google Meet link. Click "Repair Google Meet" to generate a genuine conference.'
+      );
+      return;
+    }
+
+    setStartingSessionId(session.id);
+    try {
+      const started = await sessionRoomService.startLiveSessionAsync(session.id);
+      await refreshSessions();
+      showToast(`Live session "${session.title}" is now LIVE`);
+      if (validateGenuineGoogleMeetUrl(started.meetingUrl).valid) {
+        window.open(started.meetingUrl, '_blank', 'noopener,noreferrer');
+      }
+    } catch (err: any) {
+      showToast(err?.message || 'Failed to start live session.');
+    } finally {
+      setStartingSessionId(null);
+    }
   };
 
   const handleDeleteSession = (session: LiveSessionItem) => {
@@ -1820,28 +1967,50 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                     <span className="text-rose-400 font-bold">{session.attendeeCount} RSVPs</span>
                   </div>
 
-                  {session.sessionUrl && (
+                  {isSessionMeetReady(session) ? (
                     <a
                       href={session.sessionUrl}
                       target="_blank"
-                      rel="noreferrer"
-                      className="flex items-center justify-center gap-1.5 text-[11px] text-cyan-400 hover:underline"
+                      rel="noopener noreferrer"
+                      className="flex items-center justify-center gap-1.5 text-[11px] text-cyan-400 hover:underline font-mono truncate"
                     >
-                      <span>Meeting Link</span>
-                      <ExternalLink className="w-3 h-3" />
+                      <span>{session.sessionUrl}</span>
+                      <ExternalLink className="w-3 h-3 shrink-0" />
                     </a>
+                  ) : (
+                    <div className="p-2.5 rounded-xl bg-amber-950/60 border border-amber-500/40 text-amber-200 text-[11px] space-y-2">
+                      <div className="flex items-center gap-1.5 font-bold text-amber-300">
+                        <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                        <span>Invalid / Missing Google Meet Link</span>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={repairingSessionId === session.id}
+                        onClick={() => handleRepairSessionMeet(session)}
+                        className="w-full py-1.5 px-2.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-amber-100 text-[11px] font-bold transition-colors cursor-pointer disabled:opacity-50"
+                      >
+                        {repairingSessionId === session.id
+                          ? 'Generating Genuine Google Meet...'
+                          : 'Repair & Generate Genuine Meet Link'}
+                      </button>
+                    </div>
                   )}
 
                   <div className="flex items-center justify-between gap-2">
                     <button
+                      disabled={startingSessionId === session.id || (!isSessionMeetReady(session) && session.status !== 'LIVE')}
                       onClick={() => handleToggleSessionStatus(session)}
-                      className={`flex-1 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                      className={`flex-1 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
                         session.status === 'LIVE'
                           ? 'bg-slate-800 text-slate-300 hover:bg-slate-700'
                           : 'bg-gradient-to-r from-rose-500 to-pink-600 hover:from-rose-400 text-white'
                       }`}
                     >
-                      {session.status === 'LIVE' ? 'End Stream' : 'Go Live Now'}
+                      {startingSessionId === session.id
+                        ? 'Starting...'
+                        : session.status === 'LIVE'
+                        ? 'End Stream'
+                        : 'Go Live Now'}
                     </button>
 
                     <button
@@ -2495,43 +2664,88 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                 </div>
               </div>
 
-              {/* Google Meet & Stream Link */}
-              <div className="space-y-2 p-3.5 rounded-2xl bg-slate-950 border border-slate-800">
-                <div className="flex items-center justify-between">
+              {/* Official Google Meet Conference Configuration */}
+              <div className="space-y-3 p-3.5 rounded-2xl bg-slate-950 border border-slate-800">
+                <div className="flex items-center justify-between gap-2">
                   <label className="block text-slate-300 font-semibold">
-                    Google Meet / Session Link <span className="text-rose-400">*</span>
+                    Google Meet Conference <span className="text-rose-400">*</span>
                   </label>
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-1.5 bg-slate-900 p-1 rounded-xl border border-slate-800">
                     <button
                       type="button"
-                      onClick={() => window.open('https://meet.google.com/new', '_blank', 'noopener,noreferrer')}
-                      className="flex items-center gap-1 text-[11px] text-cyan-400 hover:text-cyan-300 underline cursor-pointer"
+                      onClick={() => {
+                        setSessionCreationMode('google_auto');
+                        setSessionModalError(null);
+                      }}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
+                        sessionCreationMode === 'google_auto'
+                          ? 'bg-rose-500 text-white'
+                          : 'text-slate-400 hover:text-white'
+                      }`}
                     >
-                      <ExternalLink className="w-3 h-3" />
-                      <span>Launch Meet</span>
+                      Official Google API
                     </button>
                     <button
                       type="button"
                       onClick={() => {
-                        const chars = 'abcdefghijklmnopqrstuvwxyz';
-                        const rand = (l: number) => Array.from({ length: l }, () => chars[Math.floor(Math.random() * chars.length)]).join('');
-                        setSessionFormData((prev) => ({ ...prev, sessionUrl: `https://meet.google.com/${rand(3)}-${rand(4)}-${rand(3)}` }));
+                        setSessionCreationMode('manual');
                         setSessionModalError(null);
                       }}
-                      className="text-[11px] text-pink-400 hover:text-pink-300 underline cursor-pointer"
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
+                        sessionCreationMode === 'manual'
+                          ? 'bg-cyan-600 text-white'
+                          : 'text-slate-400 hover:text-white'
+                      }`}
                     >
-                      Generate Code
+                      Paste Genuine Link
                     </button>
                   </div>
                 </div>
-                <input
-                  type="url"
-                  required
-                  value={sessionFormData.sessionUrl}
-                  onChange={(e) => setSessionFormData({ ...sessionFormData, sessionUrl: e.target.value })}
-                  placeholder="https://meet.google.com/xyz-abc"
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-900 border border-slate-800 text-white focus:outline-none focus:border-pink-500 font-mono text-xs"
-                />
+
+                {sessionCreationMode === 'google_auto' ? (
+                  <div className="p-3 rounded-xl bg-slate-900/90 border border-rose-500/30 space-y-2">
+                    <p className="text-[11px] text-slate-300 leading-relaxed">
+                      Creates a real Google Calendar event and retrieves a genuine{' '}
+                      <strong className="text-white">meet.google.com</strong> conference URL directly from Google.
+                    </p>
+                    <div className="flex items-center justify-between gap-2 text-[11px]">
+                      <span className="text-slate-400 truncate">
+                        Google Host:{' '}
+                        <strong className="text-emerald-400">
+                          {adminGoogleEmail || 'Authorize on submit'}
+                        </strong>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          try {
+                            await acquireTokenWithRetry(true);
+                            setSessionModalError(null);
+                          } catch (authErr: any) {
+                            setSessionModalError(authErr?.message || 'Google Calendar authorization cancelled.');
+                          }
+                        }}
+                        className="text-cyan-400 hover:text-cyan-300 underline font-bold cursor-pointer shrink-0"
+                      >
+                        {adminGoogleEmail ? 'Switch Google Account' : 'Connect Google'}
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="space-y-1.5">
+                    <input
+                      type="url"
+                      required
+                      value={sessionFormData.sessionUrl}
+                      onChange={(e) => setSessionFormData({ ...sessionFormData, sessionUrl: e.target.value })}
+                      placeholder="https://meet.google.com/abc-defg-hij"
+                      className="w-full px-3.5 py-2.5 rounded-xl bg-slate-900 border border-slate-800 text-white focus:outline-none focus:border-pink-500 font-mono text-xs"
+                    />
+                    <p className="text-[10px] text-slate-400">
+                      Paste an existing Google Meet URL created in Google Meet/Calendar. Fabricated codes are rejected.
+                    </p>
+                  </div>
+                )}
               </div>
 
               <div className="space-y-3 pt-4 border-t border-slate-800">

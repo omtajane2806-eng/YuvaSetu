@@ -390,32 +390,32 @@ export function seedInitialData(db: Database): void {
         video_mime_type: 'video/mp4',
         video_size: '42.8 MB',
       },
-      // 6. EDUCATIONAL VIDEO 2: YouTube Video
+      // 6. EDUCATIONAL VIDEO 2: Curated External YouTube Video (Gate Smashers)
       {
         id: 'material-video-os-scheduling',
-        title: 'Operating Systems - CPU Process Scheduling & Algorithms',
+        title: 'L-2.1: Process Scheduling Algorithms (Preemption Vs Non-Preemption) | CPU Scheduling in OS',
         description:
-          'Curriculum masterclass covering Preemptive vs Non-Preemptive CPU Scheduling algorithms: FCFS, SJF, SRTF, Priority Scheduling, and Round Robin with Gantt charts, Average Waiting Time, and Turnaround Time equations.',
+          'Curated external YouTube lecture by Gate Smashers (@GateSmashers) explaining Preemptive vs Non-Preemptive CPU Scheduling algorithms in Operating Systems. Original video hosted on YouTube: https://www.youtube.com/watch?v=zFnrUVqtiOY — all rights belong to the original creator.',
         subject: 'Operating Systems',
         course_code: 'CS203',
         semester: 'Semester 4',
         type: 'video',
-        file_url: 'https://www.youtube.com/watch?v=2h3eWaEx8SA',
-        thumbnail: 'https://img.youtube.com/vi/2h3eWaEx8SA/hqdefault.jpg',
-        uploaded_by: 'user-admin-om',
-        author_name: 'Om Tajane',
-        author_college: 'YuvaSetu Academic Lead',
+        file_url: 'https://www.youtube.com/watch?v=zFnrUVqtiOY',
+        thumbnail: 'https://i.ytimg.com/vi/zFnrUVqtiOY/hqdefault.jpg',
+        uploaded_by: 'youtube-gatesmashers',
+        author_name: 'Gate Smashers',
+        author_college: 'External YouTube Channel (@GateSmashers)',
         published: 1,
         downloads: 0,
         views: 420,
         likes: 76,
         page_count: null,
-        duration: '24:15',
-        tags: JSON.stringify(['Operating Systems', 'OS', 'Scheduling', 'Round Robin', 'CPU']),
+        duration: '12:40',
+        tags: JSON.stringify(['Operating Systems', 'OS', 'Scheduling', 'CPU', 'External YouTube', 'Gate Smashers']),
         created_at: '2026-02-19T10:00:00.000Z',
         updated_at: '2026-02-19T10:00:00.000Z',
         video_source: 'youtube',
-        youtube_video_id: '2h3eWaEx8SA',
+        youtube_video_id: 'zFnrUVqtiOY',
         video_mime_type: 'video/youtube',
         video_size: null,
       },
@@ -490,6 +490,42 @@ export function seedInitialData(db: Database): void {
         ]
       );
     }
+
+    // Correct legacy misattributed/unavailable YouTube seed record if present
+    const legacyOsVideo = queryOne<{ id: string; youtube_video_id: string | null; author_name: string | null }>(
+      db,
+      `SELECT id, youtube_video_id, author_name FROM study_materials WHERE id = 'material-video-os-scheduling'`
+    );
+    if (
+      legacyOsVideo &&
+      (legacyOsVideo.youtube_video_id === '2h3eWaEx8SA' || legacyOsVideo.author_name === 'Om Tajane')
+    ) {
+      execute(
+        db,
+        `UPDATE study_materials
+         SET title = ?,
+             description = ?,
+             file_url = ?,
+             thumbnail = ?,
+             uploaded_by = ?,
+             author_name = ?,
+             author_college = ?,
+             youtube_video_id = ?,
+             updated_at = ?
+         WHERE id = 'material-video-os-scheduling'`,
+        [
+          'L-2.1: Process Scheduling Algorithms (Preemption Vs Non-Preemption) | CPU Scheduling in OS',
+          'Curated external YouTube lecture by Gate Smashers (@GateSmashers) explaining Preemptive vs Non-Preemptive CPU Scheduling algorithms in Operating Systems. Original video hosted on YouTube: https://www.youtube.com/watch?v=zFnrUVqtiOY — all rights belong to the original creator.',
+          'https://www.youtube.com/watch?v=zFnrUVqtiOY',
+          'https://i.ytimg.com/vi/zFnrUVqtiOY/hqdefault.jpg',
+          'youtube-gatesmashers',
+          'Gate Smashers',
+          'External YouTube Channel (@GateSmashers)',
+          'zFnrUVqtiOY',
+          new Date().toISOString(),
+        ]
+      );
+    }
   }
 
   // Check if study room exists
@@ -504,7 +540,7 @@ export function seedInitialData(db: Database): void {
         'DSA & Competitive Coding Room',
         'Data Structures & Algorithms',
         'Silent peer focus & algorithm problem-solving space for engineering students.',
-        'https://meet.google.com/new',
+        '',
         50,
         'ACTIVE',
         'user-admin-om',

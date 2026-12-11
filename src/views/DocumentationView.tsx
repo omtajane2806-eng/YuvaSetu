@@ -146,7 +146,7 @@ export const DocumentationView: React.FC<DocumentationViewProps> = ({ onNavigate
             {/* Quick Document Summary Card */}
             <div className="p-4 rounded-2xl bg-[#0a0e1c] border border-slate-800/80 text-xs space-y-3">
               <div className="flex items-center gap-2 text-amber-300 font-bold">
-                <YuvaSetuLogo size="sm" showTagline={false} variant="compact" />
+                <YuvaSetuLogo size="sm" showTagline={false} variant="badge" />
                 <span>Samajh Se Safalta Tak</span>
               </div>
               <p className="text-[11px] text-slate-400 leading-relaxed">

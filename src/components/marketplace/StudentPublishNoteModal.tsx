@@ -563,7 +563,7 @@ export const StudentPublishNoteModal: React.FC<StudentPublishNoteModalProps> = (
         {/* MODAL HEADER */}
         <div className="flex items-center justify-between px-6 py-4 border-b border-slate-800/80 bg-slate-900/70">
           <div className="flex items-center gap-3">
-            <YuvaSetuLogo variant="symbol-only" size="xs" />
+            <YuvaSetuLogo variant="icon" size="xs" />
             <div>
               <h2 className="text-base sm:text-lg font-black text-white font-['Outfit'] flex items-center gap-2">
                 Add Study Material

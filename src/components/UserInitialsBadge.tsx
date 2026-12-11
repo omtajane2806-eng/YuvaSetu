@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { resolveMediaUrl } from '../services/api';
 
 export interface UserInitialsBadgeProps {
   name: string;
@@ -18,10 +19,11 @@ export const UserInitialsBadge: React.FC<UserInitialsBadgeProps> = ({
   profileImage,
 }) => {
   const [imageError, setImageError] = useState(false);
+  const resolvedImage = resolveMediaUrl(profileImage);
 
   React.useEffect(() => {
     setImageError(false);
-  }, [profileImage]);
+  }, [resolvedImage]);
 
   const getInitials = (fullName: string) => {
     if (!fullName) return 'YS';
@@ -69,13 +71,13 @@ export const UserInitialsBadge: React.FC<UserInitialsBadgeProps> = ({
   };
 
   // Profile image is ONLY displayed for ADMIN accounts per strict student privacy rules
-  const canShowAdminPhoto = isAdmin && profileImage && !imageError;
+  const canShowAdminPhoto = isAdmin && resolvedImage && !imageError;
 
   return (
     <div className={`relative inline-flex items-center justify-center shrink-0 ${className}`}>
       {canShowAdminPhoto ? (
         <img
-          src={profileImage}
+          src={resolvedImage}
           alt=""
           aria-label={name || 'Admin'}
           onError={() => setImageError(true)}

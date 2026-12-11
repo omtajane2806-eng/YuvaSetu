@@ -471,8 +471,10 @@ export default function App() {
   };
 
   const handleUpdateUserProfile = (updatedUser: User) => {
-    const saved = authService.updateProfile(updatedUser.id, updatedUser);
-    setCurrentUser(saved);
+    setCurrentUser((prev) => ({
+      ...updatedUser,
+      token: updatedUser.token || prev?.token,
+    }));
   };
 
   const handleLogout = () => {
@@ -809,6 +811,7 @@ export default function App() {
                 onNavigate={handleNavigate}
                 currentUser={currentUser}
                 initialTab="materials"
+                onUpdateUser={handleUpdateUserProfile}
                 onLogout={handleLogout}
               />
             )}
@@ -818,6 +821,7 @@ export default function App() {
                 onNavigate={handleNavigate}
                 currentUser={currentUser}
                 initialTab="marketplace"
+                onUpdateUser={handleUpdateUserProfile}
                 onLogout={handleLogout}
               />
             )}
@@ -827,6 +831,7 @@ export default function App() {
                 onNavigate={handleNavigate}
                 currentUser={currentUser}
                 initialTab="study_rooms"
+                onUpdateUser={handleUpdateUserProfile}
                 onLogout={handleLogout}
               />
             )}
@@ -836,6 +841,7 @@ export default function App() {
                 onNavigate={handleNavigate}
                 currentUser={currentUser}
                 initialTab="live_sessions"
+                onUpdateUser={handleUpdateUserProfile}
                 onLogout={handleLogout}
               />
             )}

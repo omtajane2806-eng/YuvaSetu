@@ -60,6 +60,17 @@ function formatUrl(endpoint: string): string {
   return `${BASE_API_URL}${path}`;
 }
 
+export function resolveMediaUrl(url?: string | null): string | undefined {
+  if (!url || typeof url !== 'string') return undefined;
+  const trimmed = url.trim();
+  if (!trimmed) return undefined;
+  if (/^(https?:|data:|blob:)/i.test(trimmed)) return trimmed;
+  if (trimmed.startsWith('/api/') && BASE_API_URL) {
+    return `${BASE_API_URL}${trimmed}`;
+  }
+  return trimmed;
+}
+
 export async function apiGet<T = any>(endpoint: string, params?: Record<string, any>): Promise<T> {
   let url = formatUrl(endpoint);
 

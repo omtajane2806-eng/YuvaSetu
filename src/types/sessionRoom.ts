@@ -42,6 +42,10 @@ export interface LiveSessionItem {
   meetingPassword?: string;
   sessionUrl: string;
   googleEventId?: string;
+  hostGoogleAccount?: string;
+  conferenceStatus?: 'CREATED' | 'PENDING' | 'FAILED' | 'NEEDS_REPAIR' | 'MANUAL_VERIFIED';
+  hasValidMeetUrl?: boolean;
+  needsRepair?: boolean;
   relatedMaterialId?: string;
   relatedMaterialTitle?: string;
   status: SessionStatus;

@@ -372,17 +372,6 @@ app.get(['/api/storage/status', '/storage/status'], (_req: Request, res: Respons
   return res.status(200).json(storageService.getStatus());
 });
 
-// Download endpoints for GitHub synchronization packages (serves attachment headers)
-app.get(['/api/download/changed-files-zip', '/download/changed-files-zip'], (_req: Request, res: Response) => {
-  const filePath = path.join(process.cwd(), 'public', 'downloads', 'yuvasetu_changed_files.zip');
-  return res.download(filePath, 'yuvasetu_changed_files.zip');
-});
-
-app.get(['/api/download/full-project-zip', '/download/full-project-zip'], (_req: Request, res: Response) => {
-  const filePath = path.join(process.cwd(), 'public', 'downloads', 'yuvasetu_full_project.zip');
-  return res.download(filePath, 'yuvasetu_full_project.zip');
-});
-
 // 6. Mount Full Persistent REST API Router
 app.use('/api', apiRouter);
 
@@ -415,6 +404,22 @@ async function startServer() {
   } catch (err) {
     console.error('Failed to initialize SQLite database:', err);
   }
+
+  // Block public access to internal backups, source archives, Git bundles, and removed download paths
+  app.use((req: Request, res: Response, next: NextFunction) => {
+    const p = req.path.toLowerCase();
+    if (
+      p.startsWith('/.internal_backups') ||
+      p.startsWith('/downloads/') ||
+      p === '/download/changed-files-zip' ||
+      p === '/download/full-project-zip' ||
+      p.endsWith('.bundle') ||
+      (p.endsWith('.zip') && p.includes('yuvasetu'))
+    ) {
+      return res.status(404).json({ error: 'Not Found' });
+    }
+    next();
+  });
 
   if (!isProduction) {
     const vite = await createViteServer({

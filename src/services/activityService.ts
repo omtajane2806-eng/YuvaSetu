@@ -124,7 +124,6 @@ const SEED_ACTIVITY_EVENTS: ActivityEvent[] = [
     resource_title: 'DSA Live Doubt Session: Hashing Collisions & LRU Cache Design',
     metadata: {
       subject: 'Computer Science (DSA)',
-      sessionUrl: 'https://meet.google.com/vds-dsa-live',
       status: 'LIVE',
     },
     created_at: new Date(Date.now() - 45 * 60000).toISOString(),

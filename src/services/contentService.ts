@@ -443,9 +443,7 @@ class ContentService {
       creator: {
         id: adminUser.id,
         name: adminUser.name,
-        avatar:
-          adminUser.avatar ||
-          'https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?auto=format&fit=crop&q=80&w=240',
+        avatar: adminUser.avatar || '',
         role: 'YuvaSetu Admin',
         college: 'YuvaSetu Academic Lead',
         reputation: 5000,
@@ -735,18 +733,25 @@ class ContentService {
             embedUrl = buildYouTubeEmbedUrl(m.youtubeVideoId);
           }
 
+          const isExternalYouTubeAuthor =
+            videoSource === 'youtube' &&
+            (String(m.uploadedBy || '').startsWith('youtube-') ||
+              String(m.authorCollege || '').toLowerCase().includes('youtube'));
+
           const mapped: ContentItem = {
             id: m.id,
             creator_id: m.uploadedBy || 'admin-1',
-            created_by: m.authorName || 'Platform Administrator',
+            created_by: isExternalYouTubeAuthor
+              ? `${m.authorName || 'YouTube Creator'} (External YouTube — Curated on YuvaSetu)`
+              : m.authorName || 'Platform Administrator',
             creator: {
               id: m.uploadedBy || 'admin-1',
               name: m.authorName || 'Platform Administrator',
-              avatar: 'https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?auto=format&fit=crop&q=80&w=240',
-              role: 'YuvaSetu Admin',
-              college: m.authorCollege || 'YuvaSetu Academic Lead',
-              reputation: 5000,
-              followersCount: 3200,
+              avatar: '',
+              role: isExternalYouTubeAuthor ? 'Original YouTube Creator' : 'YuvaSetu Admin',
+              college: m.authorCollege || (isExternalYouTubeAuthor ? 'External YouTube Channel' : 'YuvaSetu Academic Lead'),
+              reputation: isExternalYouTubeAuthor ? 0 : 5000,
+              followersCount: isExternalYouTubeAuthor ? 0 : 3200,
             },
             title: m.title,
             description: m.description || '',

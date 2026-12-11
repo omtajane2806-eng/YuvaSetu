@@ -17,6 +17,7 @@ import {
   Info,
 } from 'lucide-react';
 import { authService } from '../../services/authService';
+import { resolveMediaUrl } from '../../services/api';
 import { AdminProfilePhotoCropModal } from './AdminProfilePhotoCropModal';
 
 export interface AdminProfilePhotoSectionProps {
@@ -44,31 +45,46 @@ export const AdminProfilePhotoSection: React.FC<AdminProfilePhotoSectionProps> =
   }, [currentUser]);
 
   // Profile photo load state tracking
-  const [imageLoading, setImageLoading] = useState<boolean>(Boolean(userState.profileImage));
+  const imgRef = React.useRef<HTMLImageElement>(null);
+  const [imageLoading, setImageLoading] = useState<boolean>(false);
   const [imageError, setImageError] = useState<boolean>(false);
   const [imageRetryCount, setImageRetryCount] = useState<number>(0);
 
-  // Reset image status when user's profile image changes or retry count increments
-  React.useEffect(() => {
-    if (userState.profileImage) {
-      setImageLoading(true);
-      setImageError(false);
-    } else {
-      setImageLoading(false);
-      setImageError(false);
-    }
-  }, [userState.profileImage, imageRetryCount]);
-
-  const hasPhoto = Boolean(userState.profileImage) && !imageError;
-  const hasConfiguredPhoto = Boolean(userState.profileImage);
+  const resolvedProfileImage = resolveMediaUrl(userState.profileImage);
 
   // Compute cache-busting source URL if retry is triggered
   const displayImageSrc = React.useMemo(() => {
-    if (!userState.profileImage) return '';
-    if (imageRetryCount === 0) return userState.profileImage;
-    const separator = userState.profileImage.includes('?') ? '&' : '?';
-    return `${userState.profileImage}${separator}retry=${imageRetryCount}`;
-  }, [userState.profileImage, imageRetryCount]);
+    if (!resolvedProfileImage) return '';
+    if (imageRetryCount === 0) return resolvedProfileImage;
+    const separator = resolvedProfileImage.includes('?') ? '&' : '?';
+    return `${resolvedProfileImage}${separator}retry=${imageRetryCount}`;
+  }, [resolvedProfileImage, imageRetryCount]);
+
+  // Synchronize load state safely with already-cached browser images (prevents stuck opacity-0 spinner)
+  React.useEffect(() => {
+    if (!displayImageSrc) {
+      setImageLoading(false);
+      setImageError(false);
+      return;
+    }
+
+    const imgEl = imgRef.current;
+    if (imgEl && imgEl.complete) {
+      if (imgEl.naturalWidth > 0) {
+        setImageLoading(false);
+        setImageError(false);
+      } else {
+        setImageLoading(false);
+        setImageError(true);
+      }
+    } else {
+      setImageLoading(true);
+      setImageError(false);
+    }
+  }, [displayImageSrc]);
+
+  const hasPhoto = Boolean(displayImageSrc) && !imageError;
+  const hasConfiguredPhoto = Boolean(displayImageSrc);
 
   // Handle Save Photo from Crop Modal
   const handleSavePhoto = async (fileOrBlob: File | Blob | string) => {
@@ -81,6 +97,8 @@ export const AdminProfilePhotoSection: React.FC<AdminProfilePhotoSectionProps> =
         userState.role
       );
 
+      setImageRetryCount(0);
+      setImageError(false);
       setUserState(result.user);
       if (onUpdateUser) {
         onUpdateUser(result.user);
@@ -99,7 +117,7 @@ export const AdminProfilePhotoSection: React.FC<AdminProfilePhotoSectionProps> =
 
   // Handle Remove Photo
   const handleRemovePhoto = async () => {
-    if (!hasPhoto) return;
+    if (!hasConfiguredPhoto) return;
 
     if (!window.confirm('Are you sure you want to remove your admin profile photo? Your account will revert to the standard UserInitialsBadge.')) {
       return;
@@ -208,6 +226,8 @@ export const AdminProfilePhotoSection: React.FC<AdminProfilePhotoSectionProps> =
                       </div>
                     )}
                     <img
+                      ref={imgRef}
+                      key={displayImageSrc}
                       src={displayImageSrc}
                       alt=""
                       aria-label={userState.name}

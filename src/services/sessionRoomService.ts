@@ -33,7 +33,7 @@ const INITIAL_STUDY_ROOMS: StudyRoomItem[] = [
     status: 'LIVE',
     isPublished: true,
     activeParticipants: 42,
-    liveSessionUrl: 'https://meet.google.com/vds-dsa-live',
+    liveSessionUrl: '',
     relatedMaterialId: 'material-dsa-searching-sorting',
     relatedMaterialTitle: 'DSA Searching and Sorting (40-Page Handwritten Notes)',
     tags: ['DSA', 'Searching & Sorting', 'Focus Sprint', 'Admin Curated'],
@@ -56,7 +56,7 @@ const INITIAL_STUDY_ROOMS: StudyRoomItem[] = [
     status: 'UPCOMING',
     isPublished: true,
     activeParticipants: 19,
-    liveSessionUrl: 'https://meet.google.com/vds-dbms-room',
+    liveSessionUrl: '',
     relatedMaterialId: 'content-dbms-normalization',
     relatedMaterialTitle: 'DBMS Normalization Guide & Cheatsheet',
     tags: ['DBMS', 'Normalization', 'SQL', 'GATE CS'],
@@ -79,7 +79,7 @@ const INITIAL_STUDY_ROOMS: StudyRoomItem[] = [
     status: 'UPCOMING',
     isPublished: true,
     activeParticipants: 14,
-    liveSessionUrl: 'https://meet.google.com/vds-os-sync',
+    liveSessionUrl: '',
     relatedMaterialId: 'content-os-concurrency',
     relatedMaterialTitle: 'OS Concurrency & Synchronization Notes',
     tags: ['OS', 'Concurrency', 'Semaphores', 'Deadlocks'],
@@ -108,95 +108,8 @@ const INITIAL_STUDY_ROOMS: StudyRoomItem[] = [
   },
 ];
 
-const INITIAL_LIVE_SESSIONS: LiveSessionItem[] = [
-  {
-    id: 'session-dsa-hashing-live',
-    title: 'DSA Live Doubt Session: Hashing Collisions & LRU Cache Design',
-    description:
-      'Interactive walkthrough of Open Addressing quadratic probing vs Separate Chaining, load factor rehashing thresholds, and rolling hash polynomial modulo.',
-    subject: 'Computer Science (DSA)',
-    topic: 'Hashing & Hash Tables',
-    hostName: 'Om Tajane',
-    hostId: 'user-admin-om',
-    roomId: 'room-dsa-sprint-1',
-    date: 'Today',
-    startTime: '06:30 PM',
-    duration: '60 mins',
-    sessionUrl: 'https://meet.google.com/vds-dsa-live',
-    relatedMaterialId: 'material-dsa-hashing',
-    relatedMaterialTitle: 'DSA Hashing & Hash Tables (25-Page Handwritten Notes)',
-    status: 'LIVE',
-    isPublished: true,
-    attendeeCount: 58,
-    tags: ['DSA', 'Hashing', 'Live Q&A', 'Interview Prep'],
-    createdAt: new Date().toISOString(),
-  },
-  {
-    id: 'session-dbms-doubt-upcoming',
-    title: 'DBMS Normalization Problem Solving & PYQ Walkthrough',
-    description:
-      'Step-by-step resolution of complex multi-table schemas into BCNF with dependency preservation checks.',
-    subject: 'Database Management Systems',
-    topic: 'BCNF & Minimal Covers',
-    hostName: 'Om Tajane',
-    hostId: 'user-admin-om',
-    roomId: 'room-dbms-norm-2',
-    date: 'Today',
-    startTime: '07:30 PM',
-    duration: '75 mins',
-    sessionUrl: 'https://meet.google.com/vds-dbms-live',
-    relatedMaterialId: 'content-dbms-normalization',
-    relatedMaterialTitle: 'DBMS Normalization Complete Notes',
-    status: 'SCHEDULED',
-    isPublished: true,
-    attendeeCount: 31,
-    tags: ['DBMS', 'Relational Model', 'Live Solving'],
-    createdAt: new Date().toISOString(),
-  },
-  {
-    id: 'session-os-vm-tomorrow',
-    title: 'Virtual Memory & Page Replacement Algorithm Deep Dive',
-    description:
-      'Calculating effective memory access times with TLB hit ratios, Belady’s anomaly in FIFO, and optimal replacement proofs.',
-    subject: 'Operating Systems',
-    topic: 'Memory Management & Paging',
-    hostName: 'Om Tajane',
-    hostId: 'user-admin-om',
-    roomId: 'room-os-sync-3',
-    date: 'Tomorrow',
-    startTime: '05:30 PM',
-    duration: '60 mins',
-    sessionUrl: 'https://meet.google.com/vds-os-live',
-    relatedMaterialId: 'content-os-concurrency',
-    relatedMaterialTitle: 'Virtual Memory & Paging Notes',
-    status: 'SCHEDULED',
-    isPublished: true,
-    attendeeCount: 22,
-    tags: ['Operating Systems', 'Paging', 'TLB'],
-    createdAt: new Date().toISOString(),
-  },
-  {
-    id: 'session-dsa-sort-past',
-    title: 'Asymptotic Analysis & Sorting Lower Bounds (O(N log N) Proof)',
-    description:
-      'Decision tree model for comparison-based sorting lower bounds and non-comparison O(N) Radix sort pipelines.',
-    subject: 'Computer Science (DSA)',
-    topic: 'Searching & Sorting',
-    hostName: 'Om Tajane',
-    hostId: 'user-admin-om',
-    date: 'Yesterday',
-    startTime: '07:00 PM',
-    duration: '90 mins',
-    sessionUrl: '',
-    relatedMaterialId: 'material-dsa-searching-sorting',
-    relatedMaterialTitle: 'DSA Searching and Sorting Notes (40 Pages)',
-    status: 'ENDED',
-    isPublished: true,
-    attendeeCount: 84,
-    tags: ['DSA', 'Sorting', 'Theory'],
-    createdAt: new Date().toISOString(),
-  },
-];
+// Live sessions are stored authoritatively in the backend SQLite database — never seed fake Google Meet URLs
+const INITIAL_LIVE_SESSIONS: LiveSessionItem[] = [];
 
 const INITIAL_PARTICIPANTS: SessionParticipant[] = [
   {
@@ -399,7 +312,7 @@ class SessionRoomService {
             status: r.status === 'ACTIVE' ? 'LIVE' : 'UPCOMING',
             isPublished: true,
             activeParticipants: r.currentUsers || 1,
-            liveSessionUrl: r.roomUrl || 'https://meet.google.com/new',
+            liveSessionUrl: r.roomUrl && r.roomUrl !== 'https://meet.google.com/new' ? r.roomUrl : '',
             tags: [r.subject, 'Study Room'],
             createdAt: r.createdAt || new Date().toISOString(),
           };
@@ -504,6 +417,50 @@ class SessionRoomService {
     return newSession;
   }
 
+  private mapBackendSession(s: any): LiveSessionItem {
+    const dateObj = new Date(s.scheduledStart || s.scheduled_start || Date.now());
+    const rawStatus = String(s.status || 'SCHEDULED').toUpperCase();
+    const mappedStatus: SessionStatus =
+      rawStatus === 'LIVE'
+        ? 'LIVE'
+        : rawStatus === 'COMPLETED' || rawStatus === 'ENDED'
+        ? 'COMPLETED'
+        : rawStatus === 'CANCELLED'
+        ? 'CANCELLED'
+        : 'SCHEDULED';
+
+    return {
+      id: s.id,
+      title: s.title,
+      subject: s.subject,
+      topic: s.topic || s.subject,
+      description: s.description || '',
+      hostName: s.instructorName || s.hostName || 'Platform Instructor',
+      hostEmail: s.hostEmail || '',
+      hostId: s.createdBy || s.hostId || '',
+      date: isNaN(dateObj.getTime())
+        ? new Date().toISOString().split('T')[0]
+        : dateObj.toISOString().split('T')[0],
+      startTime: isNaN(dateObj.getTime())
+        ? '18:30'
+        : dateObj.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      duration: s.duration || '60 mins',
+      audience: s.audience || 'All YuvaSetu Students',
+      meetingPassword: s.meetingPassword || '',
+      attendeeCount: s.participantCount ?? 0,
+      status: mappedStatus,
+      isPublished: true,
+      sessionUrl: s.meetingUrl || '',
+      googleEventId: s.googleEventId || undefined,
+      hostGoogleAccount: s.hostGoogleAccount || undefined,
+      conferenceStatus: s.conferenceStatus || undefined,
+      hasValidMeetUrl: s.hasValidMeetUrl,
+      needsRepair: s.needsRepair,
+      tags: [s.subject, 'Live Class'],
+      createdAt: s.createdAt || new Date().toISOString(),
+    };
+  }
+
   public async createGoogleMeetSessionAsync(sessionData: {
     title: string;
     subject: string;
@@ -518,6 +475,7 @@ class SessionRoomService {
     audience: string;
     meetingPassword?: string;
     googleAccessToken: string;
+    idempotencyKey?: string;
   }): Promise<LiveSessionItem> {
     const { startIso, endIso } = parseSessionDateTimeToIso(sessionData.date, sessionData.startTime);
 
@@ -543,54 +501,112 @@ class SessionRoomService {
       scheduledStart: startIso,
       scheduledEnd: endIso,
       googleAccessToken: sessionData.googleAccessToken,
+      idempotencyKey: sessionData.idempotencyKey,
     });
 
-    if (!resp || !resp.success) {
+    if (!resp || !resp.success || !resp.session) {
       throw new Error(resp?.error || resp?.message || 'Failed to create Google Meet session.');
     }
 
-    const s = resp.session;
-    const newSession: LiveSessionItem = {
-      id: resp.id || s.id,
-      title: s.title,
-      subject: s.subject,
-      topic: s.topic,
-      description: s.description || '',
-      hostName: s.hostName || sessionData.hostName,
-      hostEmail: s.hostEmail || sessionData.hostEmail,
-      hostId: sessionData.hostId,
-      date: sessionData.date,
-      startTime: sessionData.startTime,
-      duration: s.duration || sessionData.duration,
-      audience: s.audience || sessionData.audience,
-      meetingPassword: s.meetingPassword || sessionData.meetingPassword,
-      sessionUrl: s.meetingUrl,
-      googleEventId: s.googleEventId,
-      status: 'SCHEDULED',
-      attendeeCount: 1,
-      isPublished: true,
-      tags: [sessionData.subject, 'Live Class', 'Google Meet'],
-      createdAt: new Date().toISOString(),
-    };
+    const mapped = this.mapBackendSession(resp.session);
+    mapped.date = sessionData.date;
+    mapped.startTime = sessionData.startTime;
 
     const sessions = this.getLiveSessions(true);
-    const existingIdx = sessions.findIndex((item) => item.id === newSession.id);
+    const existingIdx = sessions.findIndex((item) => item.id === mapped.id);
     if (existingIdx !== -1) {
-      sessions[existingIdx] = newSession;
+      sessions[existingIdx] = mapped;
     } else {
-      sessions.unshift(newSession);
+      sessions.unshift(mapped);
     }
     this.saveLiveSessions(sessions);
 
-    if (newSession.isPublished) {
-      notificationService.notifySessionScheduled(
-        newSession.id,
-        newSession.title,
-        newSession.subject
-      );
+    if (mapped.isPublished) {
+      notificationService.notifySessionScheduled(mapped.id, mapped.title, mapped.subject);
     }
 
-    return newSession;
+    return mapped;
+  }
+
+  public async repairGoogleMeetSessionAsync(
+    sessionId: string,
+    googleAccessToken: string
+  ): Promise<LiveSessionItem> {
+    const resp = await apiPost<{
+      success: boolean;
+      session: any;
+      error?: string;
+      message?: string;
+    }>(`/api/sessions/${encodeURIComponent(sessionId)}/repair-google-meet`, {
+      googleAccessToken,
+    });
+
+    if (!resp || !resp.success || !resp.session) {
+      throw new Error(resp?.error || resp?.message || 'Failed to repair Google Meet session.');
+    }
+
+    const mapped = this.mapBackendSession(resp.session);
+    const sessions = this.getLiveSessions(true);
+    const idx = sessions.findIndex((s) => s.id === mapped.id);
+    if (idx !== -1) {
+      sessions[idx] = mapped;
+    } else {
+      sessions.unshift(mapped);
+    }
+    this.saveLiveSessions(sessions);
+    return mapped;
+  }
+
+  public async startLiveSessionAsync(
+    sessionId: string
+  ): Promise<{ meetingUrl: string; session: LiveSessionItem }> {
+    const resp = await apiPost<{
+      success: boolean;
+      meetingUrl: string;
+      session: any;
+      error?: string;
+      code?: string;
+      needsRepair?: boolean;
+    }>(`/api/sessions/${encodeURIComponent(sessionId)}/start`, {});
+
+    if (!resp || !resp.success || !resp.meetingUrl) {
+      throw new Error(resp?.error || 'Unable to start live session.');
+    }
+
+    const mapped = this.mapBackendSession(resp.session);
+    const sessions = this.getLiveSessions(true);
+    const idx = sessions.findIndex((s) => s.id === mapped.id);
+    if (idx !== -1) {
+      sessions[idx] = mapped;
+    } else {
+      sessions.unshift(mapped);
+    }
+    this.saveLiveSessions(sessions);
+    notificationService.notifySessionStarting(mapped.id, mapped.title, mapped.hostName);
+
+    return { meetingUrl: resp.meetingUrl, session: mapped };
+  }
+
+  public async joinLiveSessionAsync(
+    sessionId: string
+  ): Promise<{ meetingUrl: string; sessionTitle: string; platform: string }> {
+    const resp = await apiPost<{
+      success: boolean;
+      meetingUrl: string;
+      sessionTitle: string;
+      platform: string;
+      error?: string;
+    }>(`/api/sessions/${encodeURIComponent(sessionId)}/join`, {});
+
+    if (!resp || !resp.success || !resp.meetingUrl) {
+      throw new Error(resp?.error || 'Unable to join live session.');
+    }
+
+    return {
+      meetingUrl: resp.meetingUrl,
+      sessionTitle: resp.sessionTitle,
+      platform: resp.platform,
+    };
   }
 
   public createLiveSession(
@@ -614,7 +630,6 @@ class SessionRoomService {
       );
     }
 
-    // Safe SQLite Backend Sync
     const { startIso, endIso } = parseSessionDateTimeToIso(newSession.date, newSession.startTime);
 
     apiPost('/api/sessions', {
@@ -628,7 +643,7 @@ class SessionRoomService {
       meetingUrl: newSession.sessionUrl,
       createdBy: newSession.hostId,
       instructorName: newSession.hostName,
-      hostEmail: newSession.hostEmail || 'omtajane2806@gmail.com',
+      hostEmail: newSession.hostEmail || '',
       duration: newSession.duration || '60 mins',
       audience: newSession.audience || 'All YuvaSetu Students',
       meetingPassword: newSession.meetingPassword || '',
@@ -644,9 +659,7 @@ class SessionRoomService {
   ): Promise<LiveSessionItem | null> {
     const sessions = this.getLiveSessions(true);
     const idx = sessions.findIndex((s) => s.id === id);
-    if (idx === -1) return null;
-    sessions[idx] = { ...sessions[idx], ...updates };
-    this.saveLiveSessions(sessions);
+    const existing = idx !== -1 ? sessions[idx] : null;
 
     const mappedStatus =
       updates.status === 'LIVE'
@@ -655,22 +668,48 @@ class SessionRoomService {
         ? 'COMPLETED'
         : updates.status === 'CANCELLED'
         ? 'CANCELLED'
-        : updates.status || sessions[idx].status;
+        : updates.status || existing?.status;
 
-    const { startIso, endIso } = parseSessionDateTimeToIso(sessions[idx].date, sessions[idx].startTime);
-    await apiPut(`/api/sessions/${id}`, {
-      status: mappedStatus,
-      title: updates.title !== undefined ? updates.title : sessions[idx].title,
-      meetingUrl: updates.sessionUrl !== undefined ? updates.sessionUrl : sessions[idx].sessionUrl,
-      googleEventId: updates.googleEventId !== undefined ? updates.googleEventId : sessions[idx].googleEventId,
-      scheduledStart: startIso,
-      scheduledEnd: endIso,
-      userId: authContext?.userId,
-      userRole: authContext?.userRole,
-      userEmail: authContext?.userEmail,
-    }).catch((err) => console.warn('SQLite update live session sync:', err?.message));
+    const { startIso, endIso } = parseSessionDateTimeToIso(
+      updates.date ?? existing?.date,
+      updates.startTime ?? existing?.startTime
+    );
 
-    return sessions[idx];
+    const resp = await apiPut<{ success: boolean; session?: any; error?: string }>(
+      `/api/sessions/${encodeURIComponent(id)}`,
+      {
+        status: mappedStatus,
+        title: updates.title !== undefined ? updates.title : existing?.title,
+        meetingUrl: updates.sessionUrl !== undefined ? updates.sessionUrl : undefined,
+        googleEventId: updates.googleEventId !== undefined ? updates.googleEventId : existing?.googleEventId,
+        scheduledStart: startIso,
+        scheduledEnd: endIso,
+        userId: authContext?.userId,
+        userRole: authContext?.userRole,
+        userEmail: authContext?.userEmail,
+      }
+    );
+
+    if (!resp || !resp.success) {
+      throw new Error(resp?.error || 'Failed to update live session.');
+    }
+
+    const updatedItem = resp.session
+      ? this.mapBackendSession(resp.session)
+      : existing
+      ? { ...existing, ...updates }
+      : null;
+
+    if (updatedItem) {
+      if (idx !== -1) {
+        sessions[idx] = updatedItem;
+      } else {
+        sessions.unshift(updatedItem);
+      }
+      this.saveLiveSessions(sessions);
+    }
+
+    return updatedItem;
   }
 
   public updateLiveSession(
@@ -693,7 +732,7 @@ class SessionRoomService {
         ? 'CANCELLED'
         : updates.status || sessions[idx].status;
 
-    apiPut(`/api/sessions/${id}`, {
+    apiPut(`/api/sessions/${encodeURIComponent(id)}`, {
       status: mappedStatus,
       title: updates.title,
       meetingUrl: updates.sessionUrl,
@@ -711,7 +750,9 @@ class SessionRoomService {
     const filtered = sessions.filter((s) => s.id !== id);
     if (filtered.length !== sessions.length) {
       this.saveLiveSessions(filtered);
-      apiDelete(`/api/sessions/${id}`).catch((err) => console.warn('SQLite delete session sync:', err?.message));
+      apiDelete(`/api/sessions/${encodeURIComponent(id)}`).catch((err) =>
+        console.warn('SQLite delete session sync:', err?.message)
+      );
       return true;
     }
     return false;
@@ -725,52 +766,17 @@ class SessionRoomService {
     return updated;
   }
 
-  // Synchronize live sessions from SQLite backend
+  // Synchronize live sessions authoritatively from SQLite backend (never merge fake local seed URLs)
   public async syncSessionsFromBackend(): Promise<LiveSessionItem[]> {
     try {
       const resp = await apiGet<{ sessions: any[] }>('/api/sessions');
-      if (resp && Array.isArray(resp.sessions) && resp.sessions.length > 0) {
-        const stored = this.getLiveSessions(true);
-        const updated = [...stored];
-
-        for (const s of resp.sessions) {
-          const existingIdx = updated.findIndex((x) => x.id === s.id || x.title.toLowerCase() === s.title.toLowerCase());
-          const dateObj = new Date(s.scheduledStart || Date.now());
-          const mapped: LiveSessionItem = {
-            id: s.id,
-            title: s.title,
-            subject: s.subject,
-            topic: s.topic || s.subject,
-            description: s.description || '',
-            hostName: s.instructorName || 'Platform Instructor',
-            hostEmail: s.hostEmail || 'omtajane2806@gmail.com',
-            hostId: s.createdBy || 'admin',
-            date: isNaN(dateObj.getTime()) ? new Date().toISOString().split('T')[0] : dateObj.toISOString().split('T')[0],
-            startTime: isNaN(dateObj.getTime()) ? '07:00 PM' : dateObj.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-            duration: s.duration || '60 mins',
-            audience: s.audience || 'All YuvaSetu Students',
-            meetingPassword: s.meetingPassword || '',
-            attendeeCount: s.participantCount || 0,
-            status: s.status === 'LIVE' ? 'LIVE' : s.status === 'ENDED' ? 'ENDED' : 'SCHEDULED',
-            isPublished: true,
-            sessionUrl: s.meetingUrl || 'https://meet.google.com/new',
-            googleEventId: s.googleEventId || undefined,
-            tags: [s.subject, 'Live Class'],
-            createdAt: s.createdAt || new Date().toISOString(),
-          };
-
-          if (existingIdx !== -1) {
-            updated[existingIdx] = { ...updated[existingIdx], ...mapped };
-          } else {
-            updated.push(mapped);
-          }
-        }
-
-        this.saveLiveSessions(updated);
-        return updated;
+      if (resp && Array.isArray(resp.sessions)) {
+        const mapped = resp.sessions.map((s) => this.mapBackendSession(s));
+        this.saveLiveSessions(mapped);
+        return mapped;
       }
     } catch {
-      // Return local cache on failure
+      // Return local cache only on network outage
     }
     return this.getLiveSessions(true);
   }

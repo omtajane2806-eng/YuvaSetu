@@ -421,7 +421,7 @@ class AuthService {
           ...parsed,
           ...matched,
           token: parsed.token || (matched as any).token,
-          profileImage: matched.profileImage || parsed.profileImage || undefined,
+          profileImage: parsed.profileImage ?? matched.profileImage ?? undefined,
         };
       }
       return parsed;
@@ -604,6 +604,7 @@ class AuthService {
           bio: resp.user.bio || 'Student at YuvaSetu exploring engineering resources.',
           plan: 'FREE',
           status: resp.user.status || 'ACTIVE',
+          profileImage: resp.user.profileImage || resp.user.avatarUrl || resp.user.avatar_url || undefined,
           learningSubjects: resp.user.subjects || [],
           teachingSubjects: [],
           reputation: 0,
@@ -727,6 +728,7 @@ class AuthService {
           bio: resp.user.bio || 'Student at YuvaSetu exploring engineering resources.',
           plan: 'FREE',
           status: resp.user.status || 'ACTIVE',
+          profileImage: resp.user.profileImage || resp.user.avatarUrl || resp.user.avatar_url || undefined,
           learningSubjects: resp.user.subjects || [],
           teachingSubjects: [],
           reputation: 0,
@@ -1278,7 +1280,7 @@ class AuthService {
 
     const currentSession = this.getCurrentUser();
     if (currentSession && currentSession.id === adminId) {
-      this.setCurrentUser(updatedAdmin);
+      this.setCurrentUser({ ...updatedAdmin, token: currentSession.token });
     }
 
     // SQLite Backend Sync
@@ -1338,7 +1340,7 @@ class AuthService {
     // If current session was the modified admin, update session
     const current = this.getCurrentUser();
     if (current && current.id === adminId) {
-      this.setCurrentUser(updatedAdmin);
+      this.setCurrentUser({ ...updatedAdmin, token: current.token });
     }
 
     // SQLite Backend Sync
@@ -1426,11 +1428,8 @@ class AuthService {
           users[idx] = {
             ...users[idx],
             ...u,
-            profileImage: u.profileImage || users[idx].profileImage || undefined,
+            profileImage: u.profileImage || undefined,
           };
-          if (!u.profileImage && users[idx].profileImage) {
-            u.profileImage = users[idx].profileImage;
-          }
         } else {
           users.push(u);
         }
@@ -1678,9 +1677,15 @@ class AuthService {
       isProfileSetupCompleted: true,
     };
 
+    const activeSession = this.getCurrentUser();
+    const updatedWithToken: User = {
+      ...updatedUser,
+      token: updatedUser.token || activeSession?.token,
+    };
+
     users[index] = updatedUser;
     this.saveUsers(users);
-    this.setCurrentUser(updatedUser);
+    this.setCurrentUser(updatedWithToken);
 
     // SQLite Backend Sync
     apiPut(`/api/users/${userId}`, {
@@ -1715,9 +1720,15 @@ class AuthService {
       createdAt: users[index].createdAt,
     };
 
+    const activeSession = this.getCurrentUser();
+    const updatedWithToken: User = {
+      ...updatedUser,
+      token: updatedUser.token || activeSession?.token,
+    };
+
     users[index] = updatedUser;
     this.saveUsers(users);
-    this.setCurrentUser(updatedUser);
+    this.setCurrentUser(updatedWithToken);
 
     // SQLite Backend Sync
     apiPut(`/api/users/${userId}`, {
@@ -1730,7 +1741,7 @@ class AuthService {
       subjects: updatedUser.learningSubjects,
     }).catch((err) => console.warn('SQLite update profile sync:', err?.message));
 
-    return updatedUser;
+    return updatedWithToken;
   }
 
   // Refresh users cache from SQLite backend
@@ -1899,12 +1910,13 @@ class AuthService {
 
     const avatarUrl = responseData.avatarUrl;
 
-    // Update currentUser and stored users
+    // Update currentUser and stored users (preserving active Bearer token)
     let updatedUser: User | null = null;
     if (currentUser && currentUser.id === adminId) {
       updatedUser = {
         ...currentUser,
         profileImage: avatarUrl,
+        token: authToken || currentUser.token,
       };
       this.setCurrentUser(updatedUser);
     }
@@ -1913,10 +1925,11 @@ class AuthService {
     const updatedUsers = allUsers.map((u) => (u.id === adminId ? { ...u, profileImage: avatarUrl } : u));
     this.saveUsers(updatedUsers);
 
+    const fallbackUser = this.getCurrentUser() || (responseData.user ? { ...responseData.user, profileImage: avatarUrl, token: authToken } : responseData.user);
     return {
       success: true,
       avatarUrl,
-      user: updatedUser || this.getCurrentUser() || responseData.user,
+      user: updatedUser || fallbackUser,
     };
   }
 
@@ -1966,6 +1979,7 @@ class AuthService {
       updatedUser = {
         ...currentUser,
         profileImage: undefined,
+        token: authToken || currentUser.token,
       };
       this.setCurrentUser(updatedUser);
     }

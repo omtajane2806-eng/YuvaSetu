@@ -14,6 +14,11 @@ export const CreatorPreview: React.FC<CreatorPreviewProps> = ({
   onViewProfile,
   className = '',
 }) => {
+  const isExternalYouTube =
+    creator.id.startsWith('youtube-') ||
+    (creator.role || '').toLowerCase().includes('youtube') ||
+    (creator.college || '').toLowerCase().includes('youtube');
+
   return (
     <div
       id={`creator-preview-${creator.id}`}
@@ -26,12 +31,18 @@ export const CreatorPreview: React.FC<CreatorPreviewProps> = ({
             <h4 className="text-xs sm:text-sm font-bold text-white leading-tight">
               {creator.name}
             </h4>
-            <span className="text-[10px] px-1.5 py-0.2 rounded bg-cyan-500/10 text-cyan-300 border border-cyan-500/20 font-bold">
-              Peer Creator
+            <span
+              className={`text-[10px] px-1.5 py-0.2 rounded border font-bold ${
+                isExternalYouTube
+                  ? 'bg-red-500/10 text-red-300 border-red-500/30'
+                  : 'bg-cyan-500/10 text-cyan-300 border-cyan-500/20'
+              }`}
+            >
+              {isExternalYouTube ? 'External YouTube Creator' : 'Peer Creator'}
             </span>
           </div>
           <p className="text-[11px] text-slate-400 leading-tight mt-0.5">
-            {creator.college || 'Student Contributor'} • {creator.role || 'Student Creator'}
+            {creator.college || (isExternalYouTube ? 'External YouTube Channel' : 'Student Contributor')} • {creator.role || (isExternalYouTube ? 'Original YouTube Creator' : 'Student Creator')}
           </p>
         </div>
       </div>

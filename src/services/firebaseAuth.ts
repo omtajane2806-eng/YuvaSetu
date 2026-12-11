@@ -7,6 +7,7 @@ import {
   signInWithRedirect,
   getRedirectResult,
   getAdditionalUserInfo,
+  onAuthStateChanged,
   signOut as firebaseSignOut,
   UserCredential,
 } from 'firebase/auth';
@@ -29,12 +30,23 @@ export const isFirebaseConfigured = (): boolean => {
   return Boolean(env.VITE_FIREBASE_API_KEY || (firebaseAppletConfig as any)?.apiKey);
 };
 
+let authListenerBound = false;
+
 export const getFirebaseAuth = () => {
   const app = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
-  return getAuth(app);
+  const auth = getAuth(app);
+  if (!authListenerBound) {
+    authListenerBound = true;
+    onAuthStateChanged(auth, (user) => {
+      if (!user) {
+        cachedGoogleCalendarToken = null;
+      }
+    });
+  }
+  return auth;
 };
 
-// In-memory cache for Google Calendar / Meet OAuth access token
+// In-memory cache for Google Calendar / Meet OAuth access token (never stored in localStorage/sessionStorage)
 let cachedGoogleCalendarToken: { token: string; expiresAt: number; email: string } | null = null;
 
 export const getStoredGoogleCalendarAccessToken = (): string | null => {
@@ -82,7 +94,6 @@ export const acquireGoogleCalendarAccessToken = async (
   provider.addScope('https://www.googleapis.com/auth/calendar.events');
   provider.setCustomParameters({
     prompt: forceConsentPrompt ? 'consent' : 'select_account',
-    access_type: 'offline',
   });
 
   try {
@@ -96,8 +107,8 @@ export const acquireGoogleCalendarAccessToken = async (
       );
     }
 
-    const email = credentialResult.user.email || 'omtajane2806@gmail.com';
-    // Cache for 50 minutes (tokens are valid for 60 minutes)
+    const email = credentialResult.user.email || '';
+    // Cache in memory for 50 minutes (Google OAuth access tokens expire after 60 minutes)
     cachedGoogleCalendarToken = {
       token: accessToken,
       expiresAt: Date.now() + 50 * 60 * 1000,
@@ -541,6 +552,7 @@ export const isPendingAuthRedirect = (): boolean => {
 export const isPendingGoogleRedirect = isPendingAuthRedirect;
 
 export const logOutFirebase = async (): Promise<void> => {
+  clearGoogleCalendarAccessToken();
   if (isFirebaseConfigured()) {
     try {
       const auth = getFirebaseAuth();

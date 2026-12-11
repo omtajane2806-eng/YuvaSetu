@@ -1,989 +1,479 @@
 import { PdfPageContent } from '../types/content';
 
+/**
+ * YuvaSetu Independently Written Curriculum Reference Notes
+ * Subject: Data Structures & Algorithms — Searching, Sorting & Hashing
+ *
+ * Authorship & References Notice:
+ * These notes were newly structured and written for YuvaSetu using canonical computer
+ * science definitions, freshly constructed worked examples, and standard academic
+ * references cited at the end of each module (CLRS 4th ed., Knuth TAOCP Vol. 3,
+ * Sedgewick & Wayne 4th ed., Carter & Wegman 1979, Fagin et al. 1979, Pugh 1990).
+ */
+
 export const DSA_SEARCHING_SORTING_PAGES: PdfPageContent[] = [
   {
     pageNumber: 1,
-    title: 'Unit I: Data Structures & Algorithms — Searching and Sorting',
-    content: `Unit I: Data Structures & Algorithms — Searching and Sorting
+    title: 'Data Organization, Memory Layout & Abstract Data Types',
+    content: `Unit I: Foundations of Data Organization, Searching, and Sorting
 
-Introduction of Data Structures:
-• Data: Data is the collection of facts and figures, or data is value or group of values which is in a particular format.
-• Information: Information can be defined as a structured or classified data which delivers some meaningful things to the recipient.
-• Knowledge: Knowledge can be defined as knowing the things before those can be experienced.
-• Data Structures: Data structure is a way of collecting as well as organizing data in such a way that various operations can be performed on it in an effective way.
-• A data structure is a logical model of a particular organization of data.`,
+1. Why Memory Organization Determines Performance
+Software systems spend most of their execution budget moving bytes between CPU registers, caches, main memory (RAM), and secondary storage. Choosing how records are laid out in memory directly governs how fast an application can locate, update, or reorder information.
+
+2. Abstract Data Types (ADTs) vs. Concrete Data Structures
+• Abstract Data Type (ADT): A behavioral contract specifying *what* operations are supported and their semantics (for example, a Priority Queue exposes insert and extract-min) without dictating internal storage.
+• Data Structure: A concrete memory representation implementing an ADT (for example, backing a Priority Queue with a binary heap stored in a contiguous array).
+
+3. Core Engineering Trade-offs
+Every data structure balances four competing dimensions:
+  1. Access latency (random indexing vs. sequential traversal)
+  2. Mutation cost (in-place update vs. shifting or pointer relinking)
+  3. Cache locality (spatial adjacency in contiguous arrays vs. scattered heap allocations)
+  4. Memory overhead (raw payload bytes vs. metadata pointers and alignment padding)`,
     keyPoints: [
-      'Data = Raw facts & values in particular format',
-      'Information = Processed & structured data with meaning',
-      'Knowledge = Understanding prior to experiential execution',
-      'Data Structure = Logical organization for optimal operations',
+      'ADTs specify operational behavior; data structures specify memory layout',
+      'Contiguous storage favors CPU cache locality; linked storage favors dynamic insertion',
+      'Design selection depends on read-heavy vs. write-heavy workload ratios',
     ],
-    diagramText: `[ Raw Data ] ──(Organize & Structure)──> [ Information ] ──(Insights)──> [ Knowledge ]`,
+    diagramText: `[ ADT Contract (What) ] ──(Implemented By)──> [ Memory Layout (How) ] ──(Governs)──> [ Time & Cache Cost ]`,
   },
   {
     pageNumber: 2,
-    title: 'Data Structures Need & Classification',
-    content: `Data structures are structures which are programmed to store sequential data, so that it will be easy to perform various operations on it.
+    title: 'Structural Taxonomy & Mutability Models',
+    content: `1. Classification by Element Topology
+• Scalar / Built-in Types: Machine-level values such as fixed-width integers, IEEE-754 floating-point numbers, booleans, and memory addresses.
+• Linear Collections: Elements maintain a single predecessor-successor chain.
+  - Contiguous Arrays: O(1) indexed access via base_address + i * element_size; costly middle insertions due to element shifting.
+  - Linked Lists: O(1) splice/unlink once a node reference is known; O(n) positional lookup due to pointer chasing.
+  - Restricted-End Structures: Stacks (LIFO — push/pop at one end) and Queues (FIFO — enqueue at rear, dequeue at front).
+• Non-Linear Collections: Elements connect in multi-way hierarchies (Trees) or arbitrary pairwise relations (Graphs).
 
-Data objects:
-It is a region of storage that contains a value or group of values.
-
-Need of Data Structure:
-1. Stores huge data.
-2. Stores data in systematic way.
-3. Retains logical relationship.
-4. Provides various structures (stack, queue).
-5. Static & Dynamic formats to store data.
-6. Better algorithms (improve efficiency).
-
-Data Structure Classification:
-               Data Structures
-             /                 \\
-     Primitive DS             Non-Primitive DS
-     (int, float,             /              \\
-      char, ptr)          Linear            Non-Linear
-                        /       \\           /        \\
-                    Array    List,Files   Stacks,    Graph,
-                                          Queues     Trees`,
+2. Allocation Lifetime & Version Semantics
+• Fixed-Capacity (Static) Layouts: Size determined at allocation time; predictable memory footprint with no allocator fragmentation.
+• Resizable (Dynamic) Layouts: Capacity grows or shrinks at runtime (e.g., geometric array doubling or node-per-record heap allocation).
+• Ephemeral vs. Persistent Structures:
+  - Ephemeral structures overwrite state in place, discarding prior versions.
+  - Persistent structures retain earlier snapshots via path copying (partial persistence allows reading old snapshots while writing only the latest; full persistence allows branching writes on any snapshot).`,
     keyPoints: [
-      'Primitive DS: int, float, char, pointer',
-      'Non-Primitive Linear: Array, Linked List, Stack, Queue, Files',
-      'Non-Primitive Non-Linear: Tree, Graph',
+      'Arrays compute addresses in O(1); linked lists require sequential traversal',
+      'Stacks enforce LIFO order; Queues enforce FIFO order',
+      'Persistent structures preserve prior states using immutable path copying',
     ],
   },
   {
     pageNumber: 3,
-    title: 'Primitive vs Non-Primitive & Linear Data Structures',
-    content: `1. Primitive Data Structure:
-Primitive Data structures are the basic data structures that directly operate upon the machine instructions. They have different representations on different computers.
-eg: Floating point numbers, character constants, string constants & pointers.
+    title: 'Resource Accounting: RAM Model & Space Complexity',
+    content: `1. The Random-Access Machine (RAM) Analytical Model
+To compare algorithms independently of CPU clock speed, compiler flags, or operating-system scheduling, algorithm analysis uses the single-processor RAM model:
+• Basic arithmetic, comparisons, assignments, and array indexing each take O(1) constant time.
+• Loops and recursive calls accumulate cost proportionally to how many times their bodies execute.
 
-2. Non-Primitive Data Structures:
-Non-primitive data structures are more complicated data structures and are derived from primitive data structures.
-eg: Arrays, List, Files.
+2. Total Space vs. Auxiliary Space
+• Input Space: Memory occupied by the caller-supplied input arguments.
+• Auxiliary Space: Extra working memory allocated by the algorithm itself (loop counters, temporary buffers, and recursion call-stack frames).
+• Total Space = Input Space + Auxiliary Space.
 
-Linear Data Structures:
-The data structure where data items are organized sequentially or linearly one after another is called linear data structure.
-• Every item is related to its previous and next item.
-• Data is arranged in linear sequence.
-• Implementation is Easy.
-• Eg: Array, Stack, Queue, Linked List.`,
+3. Worked Memory Accounting Example
+Consider computing a rolling maximum over an array readings[0..n-1] of 32-bit integers:
+  function maxReading(readings, n):
+      best = readings[0]          // 1 scalar variable
+      for i = 1 to n - 1:         // 1 loop counter
+          if readings[i] > best:
+              best = readings[i]
+      return best
+
+• Input Space: n integers -> Theta(n)
+• Auxiliary Space: variables {n, best, i} -> 3 words -> O(1) in-place working memory.`,
     keyPoints: [
-      'Linear = Sequential ordering where elements have direct predecessors and successors',
-      'Memory mapping is contiguous or pointer-linked',
+      'RAM model abstracts away hardware differences for fair algorithm comparison',
+      'Auxiliary space excludes the input buffer and measures algorithm overhead',
+      'Recursive algorithms must count call-stack frames in auxiliary space',
     ],
   },
   {
     pageNumber: 4,
-    title: 'Stack, Queue & Non-Linear Data Structures',
-    content: `a) Stack:
-Stack is a data structure in which addition & deletion of element is allowed at the same end as TOP of the stack.
-A stack is LIFO (Last In First Out) DS.
+    title: 'Operation Counting & Worst- vs. Average-Case Analysis',
+    content: `1. Analytical Step Counting
+Rather than timing a program with a wall clock (which varies across CPUs and background load), we express primitive operations as a function T(n) of input size n.
 
-b) Queue:
-A Queue is a data structure in which addition of element is allowed at one end called REAR & deletion is allowed at another end called FRONT.
-A Queue is FIFO (First In First Out) DS.
+Example — Counting readings above a threshold in an array of length n:
+  count = 0                         // executes 1 time
+  for i = 0 to n - 1:               // condition evaluated (n + 1) times
+      if readings[i] > threshold:   // evaluated n times
+          count = count + 1         // executes between 0 and n times
+  return count                      // executes 1 time
 
-Non-Linear Data Structures:
-A data structure in which the data items are not organized sequentially or in linear fashion is called as Non-linear data structure.
-• Every item is attached with many other items.
-• Data is arranged in non-linear sequence.
-• Data items cannot be traversed in a single run.
-• Implementation is difficult.
-• Eg: Tree, Graph`,
+Total primitive steps:
+• Minimum (no reading exceeds threshold): T_min(n) = 2n + 3
+• Maximum (every reading exceeds threshold): T_max(n) = 3n + 3
+Both expressions grow linearly with n, yielding Theta(n).
+
+2. Input Distribution Cases
+• Worst Case: Maximum work across all valid inputs of size n; provides a hard latency guarantee for real-time and production services.
+• Best Case: Minimum work on the most favorable input; useful for checking adaptivity (e.g., Insertion Sort on nearly sorted input) but never a performance guarantee.
+• Average Case: Expected cost over a stated probability distribution of inputs (or randomized algorithm coin flips).`,
     keyPoints: [
-      'Stack: LIFO (Push/Pop at TOP)',
-      'Queue: FIFO (Enqueue at REAR, Dequeue at FRONT)',
-      'Non-linear: Hierarchical/network relationships requiring multi-branch traversal',
+      'Operation counting produces hardware-independent cost polynomials',
+      'Worst-case bounds provide reliable service-level guarantees',
+      'Average-case analysis requires explicitly stating the input distribution',
     ],
   },
   {
     pageNumber: 5,
-    title: 'Tree, Graph & Static Data Structures',
-    content: `a) Tree:
-Tree is collection of nodes where the nodes are arranged hierarchically & form a parent-child relationship.
+    title: 'Asymptotic Notation: Big-O, Big-Omega & Big-Theta',
+    content: `Asymptotic notation classifies functions by their dominant growth rate as input size n approaches infinity, suppressing constant multipliers and lower-order terms.
 
-b) Graph:
-It is a collection of a finite number of vertices & edges which connect these vertices.
+1. Formal Definitions (for non-negative functions f(n), g(n))
+• Big-O (Asymptotic Upper Bound):
+  f(n) ∈ O(g(n)) if there exist positive constants c and n0 such that
+  0 <= f(n) <= c · g(n) for all n >= n0.
+  Meaning: f(n) grows no faster than g(n) up to a constant factor.
 
-Static Data Structures:
-In static data structures the size of the structure is fixed.
-eg: Array
-int a[5] = {1, 2, 3, 4, 5}
-Array indices:  [0]  [1]  [2]  [3]  [4]
-Elements:        1    2    3    4    5
-Length: 5 | Starting index: 0 | Ending index: 4
+• Big-Omega (Asymptotic Lower Bound):
+  f(n) ∈ Ω(g(n)) if there exist positive constants c and n0 such that
+  0 <= c · g(n) <= f(n) for all n >= n0.
+  Meaning: f(n) grows at least as fast as g(n) up to a constant factor.
 
-Advantage:
-• Faster access of elements via index O(1).
+• Big-Theta (Asymptotically Tight Bound):
+  f(n) ∈ Θ(g(n)) if there exist positive constants c1, c2, and n0 such that
+  0 <= c1 · g(n) <= f(n) <= c2 · g(n) for all n >= n0.
+  Equivalently: f(n) ∈ O(g(n)) AND f(n) ∈ Ω(g(n)).
 
-Disadvantage:
-• Fixed size.
-• Add, remove or modify element is not directly possible (requires shifting).
-• Resources are allocated at the time of creation of data structures.`,
+2. Common Misconception to Avoid
+Big-O does NOT mean "worst case," and Big-Omega does NOT mean "best case."
+You can state a Big-O upper bound on a best-case running time, or a Big-Omega lower bound on a worst-case running time (for example, any comparison sort requires Ω(n log n) comparisons in the worst case).`,
     keyPoints: [
-      'Tree: Hierarchical parent-child topology',
-      'Graph: Network of V vertices and E edges',
-      'Static DS: Pre-allocated compile/initialization time bounds',
+      'Big-O = upper bound; Big-Omega = lower bound; Big-Theta = tight bound',
+      'Asymptotic bounds describe function growth, independent of best/worst case',
+      'Drop lower-order terms and leading constants when simplifying polynomials',
     ],
+    diagramText: `Cost ^        / c2*g(n) (Upper)\n     |       /-- f(n)   (Actual)\n     |      /--- c1*g(n) (Lower)\n     +-----*-------------------> n\n          n0`,
   },
   {
     pageNumber: 6,
-    title: 'Dynamic & Persistent Data Structures',
-    content: `Dynamic Data Structures:
-They are designed to facilitate change of data structures at runtime.
-It is possible to change the assigned values of elements dynamically.
-eg: Linked List:
-Head -> [ A | * ] -> [ B | * ] -> [ C | NULL ]
+    title: 'Growth Rate Hierarchy & Loop Structure Patterns',
+    content: `Understanding how common code patterns map to growth classes helps engineers spot scalability bottlenecks before deployment.
 
-Advantages:
-• Efficiently add, remove or modify elements.
-• Flexible size (expands on demand).
-• Effective use of resources as they are allocated at runtime, as per requirement.
+| Growth Class | Typical Code Structure | Ops for n = 1,000 | Ops for n = 1,000,000 |
+| :--- | :--- | :--- | :--- |
+| O(1) Constant | Hash lookup, array index | 1 | 1 |
+| O(log n) Logarithmic | Halving search space (Binary Search) | ~10 | ~20 |
+| O(n) Linear | Single sequential pass over n items | 1,000 | 1,000,000 |
+| O(n log n) Linearithmic | Divide-and-conquer sort (Merge Sort) | ~10,000 | ~20,000,000 |
+| O(n^2) Quadratic | Nested pair comparison loops | 1,000,000 | 10^12 (impractical) |
+| O(n^3) Cubic | Triple nested loops (naive matrix mult.) | 10^9 | 10^18 |
 
-Disadvantage:
-• Slower access to elements (O(n) sequential traversal).
-
-Persistent Data Structures:
-Persistent data structure is a data structure that always preserves the previous version of itself when it is modified.
-They are immutable as their operation do not update the structure in-place, but always yield a new updated structure.`,
+Key Engineering Takeaways:
+1. Halving input size each step (n -> n/2 -> n/4 -> ... -> 1) terminates in floor(log2 n) + 1 iterations.
+2. Independent sequential loops ADD: O(n) + O(n) = O(n).
+3. Nested dependent loops MULTIPLY: an outer loop of n iterations running an inner loop of i iterations executes n(n - 1)/2 = Θ(n^2) steps.`,
     keyPoints: [
-      'Dynamic DS: Runtime heap allocation with pointer chasing',
-      'Persistent DS: Version history preservation without destructive updates',
+      'O(log n) scales from 10 to 20 steps even when n grows 1,000x',
+      'Sequential blocks add; nested loops multiply',
+      'Quadratic O(n^2) algorithms become latency bottlenecks well before n = 10^5',
     ],
   },
   {
     pageNumber: 7,
-    title: 'Persistence Types & Ephemeral Structures',
-    content: `Partially Persistent:
-If all versions can be accessed but only the newest version can be modified.
+    title: 'Linear Search & Sentinel Search Optimization',
+    content: `1. Linear (Sequential) Search
+When data is unordered or stored in a singly linked list without auxiliary indexes, locating a target key requires inspecting elements one by one until a match is found or the collection ends.
 
-Fully Persistent:
-If every version can be both accessed & modified.
+Pseudocode:
+  function linearSearch(arr, n, target):
+      for i = 0 to n - 1:
+          if arr[i] == target:
+              return i
+      return -1
 
-Confluently Persistent:
-It merges and creates a new version from two previous versions.
+2. Fresh Worked Trace
+Dataset: arr = [14, 37, 9, 52, 28, 63], Target = 52
+• i = 0: arr[0] = 14 != 52
+• i = 1: arr[1] = 37 != 52
+• i = 2: arr[2] =  9 != 52
+• i = 3: arr[3] = 52 == 52 -> Match found at index 3 (4 comparisons).
 
-Ephemeral Data Structures:
-It is one for which only one version is available at a time.
-It is a data structure in which we cannot retain its previous state.
-eg: RAM, Cache memory.`,
+3. Sentinel Search Variation
+Standard linear search performs TWO checks per iteration (i < n AND arr[i] != target). By temporarily saving arr[n - 1], overwriting arr[n - 1] with target, and scanning with while (arr[i] != target) i++, the loop bound check is eliminated. After the loop, restore arr[n - 1] and verify whether i < n - 1 or saved == target. Asymptotic time remains Θ(n), but branch overhead drops nearly in half.
+
+4. Complexity Summary
+• Best Case: O(1) (match at index 0)
+• Average Case (uniform hit): (n + 1)/2 comparisons -> Θ(n)
+• Worst Case (miss or last slot): n comparisons -> Θ(n)
+• Auxiliary Space: O(1)`,
     keyPoints: [
-      'Partially Persistent: Read all versions, write newest only',
-      'Fully Persistent: Read/Write any historical branch',
-      'Confluent: Fork & merge branch capabilities',
-      'Ephemeral: Single mutable state with history loss',
+      'Works on unsorted arrays and linked lists with O(1) auxiliary space',
+      'Sentinel placement removes per-iteration index bounds checking',
+      'Worst-case and average-case time complexity are both Θ(n)',
     ],
   },
   {
     pageNumber: 8,
-    title: 'Complexity of Algorithms: Time & Space',
-    content: `Complexity of Algorithms:
-Complexity in algorithms refers to the amount of resources (such as time or memory) required to solve a problem or perform a task.
-The complexity of an algorithm is a function describing the efficiency of the algorithm in terms of the amount of data the algorithm must process.
+    title: 'Binary Search: Invariants, Overflow Safety & Trace',
+    content: `1. Precondition & Core Invariant
+Binary search operates exclusively on a randomly accessible sequence sorted in monotonic order. It maintains an active index interval [low, high] satisfying the loop invariant:
+  "If target exists in arr, its index lies within [low, high]."
 
-Types of Complexity:
-1. Space Complexity:
-The amount of computer memory required to solve the given problem of particular size is called as Space complexity.
+2. Overflow-Safe Iterative Implementation
+  function binarySearch(arr, n, target):
+      low = 0, high = n - 1
+      while low <= high:
+          mid = low + floor((high - low) / 2)   // prevents 32-bit signed overflow
+          if arr[mid] == target:
+              return mid
+          else if arr[mid] < target:
+              low = mid + 1
+          else:
+              high = mid - 1
+      return -1
 
-Space(S) = Fixed Part + Variable Part
+3. Fresh Worked Trace
+Sorted Dataset: arr = [12, 19, 27, 34, 41, 58, 73, 86], Target = 73
+• Pass 1: low = 0, high = 7 -> mid = 3 -> arr[3] = 34 < 73 -> discard [0..3], low = 4
+• Pass 2: low = 4, high = 7 -> mid = 5 -> arr[5] = 58 < 73 -> discard [4..5], low = 6
+• Pass 3: low = 6, high = 7 -> mid = 6 -> arr[6] = 73 == 73 -> Match at index 6!
 
-• Fixed Part:
-Required for instruction space i.e. constants, variable, byte code, etc. It is not dependent on characteristics of inputs & outputs.
-
-• Variable Part:
-Instance of input & output data. It consists of space necessary for variables, size of specific problem instance being solved.`,
+4. Complexity Analysis
+• Recurrence: T(n) = T(n/2) + O(1) -> Worst & Average Case: Θ(log n)
+• Best Case: O(1) (target equals initial midpoint)
+• Auxiliary Space: O(1) iterative; O(log n) recursive call stack.`,
     keyPoints: [
-      'Complexity evaluates algorithmic resource scaling',
-      'Space = Fixed (instruction/constants) + Variable (instance arrays/recursion stack)',
+      'Always compute mid = low + floor((high - low) / 2) to prevent integer overflow',
+      'Requires sorted random-access storage (arrays, not linked lists)',
+      'Worst-case search completes in at most floor(log2 n) + 1 comparisons',
     ],
   },
   {
     pageNumber: 9,
-    title: 'Space Complexity Derivation & Time Intro',
-    content: `Examples of Space Complexity Calculation:
+    title: 'Sorting Foundations: Stability, In-Place & Lower Bounds',
+    content: `1. Why Sorting Is Foundational
+Ordering records accelerates subsequent binary searches, deduplication, range scans, join algorithms in relational databases, and greedy scheduling.
 
-eg 1:
-sum(a, b):
-    return a + b
-Here two variables (a & b) are necessary to store values.
-Space Complexity S = 2 (Fixed Part -> O(1))
+2. Key Classification Properties
+• Stability: A sorting algorithm is *stable* if two elements with equal sort keys retain their original relative input order. Stability is critical for multi-key sorting (e.g., sorting students by name, then stably by semester).
+• In-Place Execution: Uses O(1) (or O(log n) stack) auxiliary memory beyond the input array.
+• Adaptivity: Runs faster than its worst-case bound when the input is already partially ordered.
+• Comparison vs. Non-Comparison:
+  - Comparison sorts rely solely on pairwise <= queries (Selection, Bubble, Insertion, Merge, Quick, Heap).
+  - Non-comparison sorts exploit key structure such as digits or bounded integer ranges (Counting, Radix, Bucket).
 
-eg 2:
-sum(a[], n):
-    sum = 0
-    for i in range(0, n):
-        sum = sum + a[i]
-    return sum;
-
-Space complexity Calculation:
-- One computer word to store n
-- n space to store array a[]
-- One space for variable sum & one for i
-Total Space S(n) = 1 + n + 1 + 1 = n + 3 => O(n)
-
-2. Time Complexity:
-The time which is required for analysis of given problem of particular size is known as Time complexity.
-• Fixed Part: Compile time
-• Variable Part: Run time which depends upon problem instance.`,
+3. Information-Theoretic Lower Bound (Decision Tree Proof Sketch)
+There are n! distinct permutations of n elements. A binary decision tree of height h has at most 2^h leaves. To distinguish all n! permutations, 2^h >= n!, so h >= log2(n!) = Ω(n log n) by Stirling's approximation. No comparison-based sort can beat Ω(n log n) worst-case comparisons.`,
     keyPoints: [
-      'Scalar arithmetic functions: S(n) = O(1)',
-      'Vector/Array aggregations: S(n) = n + 3 = O(n)',
+      'Stable sorts preserve equal-key ordering for chained multi-field sorts',
+      'Decision-tree proof establishes Ω(n log n) lower bound for comparison sorts',
+      'Non-comparison sorts bypass Ω(n log n) by inspecting key representation directly',
     ],
   },
   {
     pageNumber: 10,
-    title: 'Methods of Measuring Time Complexity',
-    content: `Methods of Measuring Time Complexity:
+    title: 'Selection Sort: Minimum-Write In-Place Selection',
+    content: `1. Core Strategy
+Selection Sort partitions the array into a growing sorted prefix arr[0..i-1] and an unsorted suffix arr[i..n-1]. On each pass i, it scans the unsorted suffix to locate the index minIdx of the smallest remaining element and performs at most one swap with arr[i].
 
-1. Stop Watch:
-Use stop watch to get time in seconds or milliseconds (machine-dependent benchmark).
+2. Fresh Worked Trace
+Input Array: [42, 17, 31, 8, 26]
+• Pass 1 (i = 0): Minimum in [42, 17, 31, 8, 26] is 8 (idx 3). Swap idx 0 <-> 3.
+  State: [ 8 | 17, 31, 42, 26 ]
+• Pass 2 (i = 1): Minimum in [17, 31, 42, 26] is 17 (idx 1). Already in place.
+  State: [ 8, 17 | 31, 42, 26 ]
+• Pass 3 (i = 2): Minimum in [31, 42, 26] is 26 (idx 4). Swap idx 2 <-> 4.
+  State: [ 8, 17, 26 | 42, 31 ]
+• Pass 4 (i = 3): Minimum in [42, 31] is 31 (idx 4). Swap idx 3 <-> 4.
+  Final Sorted Array: [ 8, 17, 26, 31, 42 ]
 
-2. Step Count:
-The step count method is one of the method to analyze the time complexity of an algorithm.
-Here we count the number of times each instruction is executed.
-It is also known as Frequency Count Method.
-
-Step Count for different statements:
-1. Comments:
-Not executed during execution. Number of times comment executes = 0.
-
-2. Conditional Statements:
-- It will be executed if the condition is true. So it will be executed one time.
-- if-else will be executed 0 or 1 time.
-- switch case statement will be executed one time but inner case statement will execute if none of the previous case statements are executed.
-- nested if-else is executed at least once.`,
+3. Engineering Profile
+• Comparisons: Always n(n - 1)/2 -> Θ(n^2) in best, average, and worst cases (not adaptive).
+• Swaps: At most (n - 1) -> O(n) writes, useful when flash/EEPROM writes are far more expensive than reads.
+• Auxiliary Space: O(1) (in-place).
+• Stability: Unstable in standard swap form (swapping a minimum across equal keys can invert their order).`,
     keyPoints: [
-      'Empirical stopwatch approach varies by CPU hardware',
-      'Theoretical step count / frequency method gives machine-independent bounds',
+      'Always performs n(n - 1)/2 comparisons -> Θ(n^2) even on sorted input',
+      'Minimizes array writes to at most n - 1 swaps',
+      'In-place O(1) space, but not stable by default',
     ],
   },
   {
     pageNumber: 11,
-    title: 'Step Count & Linear Search Algorithm',
-    content: `3. Loop statements:
-Loop statements are iterative statements. They are executed one or more times based on given condition.
+    title: 'Bubble Sort & Early-Termination Optimization',
+    content: `1. Core Strategy
+Bubble Sort performs repeated sweeps across the unsorted prefix, comparing adjacent pairs (arr[j], arr[j + 1]) and swapping them whenever arr[j] > arr[j + 1]. Each complete pass guarantees that the largest remaining element settles into its final slot at the right boundary.
 
-4. Functions:
-Executed based on the number of times they get called.
+2. Early-Exit Adaptive Check
+Tracking a boolean flag swapped during each pass lets the algorithm halt immediately once a full pass completes with zero swaps, lowering best-case time on already-sorted arrays from O(n^2) to O(n).
 
-Example: Linear Search Algorithm Step Count
-LinearSearch(arr, n, key)
-{
-    i = 0;                  // 1 execution -> O(1)
-    for (i = 0; i < n; i++) // (n + 1) checks -> O(n+1)
-    {
-        if (arr[i] == key)  // n comparisons -> O(n)
-        {
-            print("Found"); // 0 or 1 execution -> O(1)
-        }
-    }
-}
+3. Fresh Worked Trace
+Input Array: [29, 14, 35, 11]
+• Pass 1 (j = 0..2):
+  - Compare (29, 14) -> swap -> [14, 29, 35, 11]
+  - Compare (29, 35) -> keep -> [14, 29, 35, 11]
+  - Compare (35, 11) -> swap -> [14, 29, 11 | 35]  (35 locked)
+• Pass 2 (j = 0..1):
+  - Compare (14, 29) -> keep -> [14, 29, 11 | 35]
+  - Compare (29, 11) -> swap -> [14, 11 | 29, 35]  (29 locked)
+• Pass 3 (j = 0..0):
+  - Compare (14, 11) -> swap -> [11 | 14, 29, 35]
+Final Sorted Array: [11, 14, 29, 35]
 
-Total no. of execution time: (n + 4)
-Time Complexity = O(n)
-
-As we ignore lower exponents and constants in time complexity analysis.`,
+4. Engineering Profile
+• Best Case (with swapped flag): O(n) | Average & Worst Case: Θ(n^2)
+• Auxiliary Space: O(1) | Stability: Stable (only swaps on strict inequality >).`,
     keyPoints: [
-      'Loop header executes n+1 times for n iterations',
-      'Linear search step count evaluates to n + 4 => O(n)',
+      'Strict > comparison preserves stability for equal keys',
+      'Early-exit flag yields O(n) best-case performance on sorted arrays',
+      'Primarily pedagogical; outperformed by Insertion Sort in practice',
     ],
   },
   {
     pageNumber: 12,
-    title: 'Asymptotic Notations: Theta Notation (Θ)',
-    content: `Asymptotic Notations:
-Asymptotic Notations are the mathematical tools used to analyze the performance of algorithms by understanding how their efficiency changes as the input size grows.
+    title: 'Insertion Sort: Adaptive Shifting & Real-World Utility',
+    content: `1. Core Strategy
+Insertion Sort builds a sorted prefix arr[0..i-1] one item at a time. For each new element key = arr[i], it shifts larger elements in the sorted prefix one slot to the right and drops key into the vacated slot—avoiding unnecessary three-assignment swaps.
 
-There are three asymptotic notations:
-1. Big-O Notation (O)
-2. Omega Notation (Ω)
-3. Theta Notation (Θ)
+2. Fresh Worked Trace
+Input Array: [34, 15, 27, 9, 21]
+• Start: [ 34 | 15, 27, 9, 21 ]
+• i = 1 (key = 15): Shift 34 right -> insert 15 at idx 0 -> [ 15, 34 | 27, 9, 21 ]
+• i = 2 (key = 27): Shift 34 right; 15 <= 27 stop -> insert at idx 1 -> [ 15, 27, 34 | 9, 21 ]
+• i = 3 (key = 9):  Shift 34, 27, 15 right -> insert at idx 0 -> [ 9, 15, 27, 34 | 21 ]
+• i = 4 (key = 21): Shift 34, 27 right; 15 <= 21 stop -> insert at idx 2 -> [ 9, 15, 21, 27, 34 ]
 
-1. Theta Notation (Θ):
-Theta notation encloses the function from above & below. Since it represents the upper & lower bound of the running time of an algorithm.
-It represents the average case time complexity.
+3. Inversion Count Relationship
+If an array contains I inversions (pairs p < q with arr[p] > arr[q]), Insertion Sort performs exactly Θ(n + I) operations. Thus, when input is nearly sorted (I = O(n)), Insertion Sort runs in linear time!
 
-Graph:
-Time ^              / c2 * g(n)
-     |             /-- f(n)
-     |            /--- c1 * g(n)
-     +───────────*─────────────> n
-                n0
-
-Θ(g(n)) = { f(n) : there exist positive constants c1, c2 & n0 such that:
-0 <= c1*g(n) <= f(n) <= c2*g(n) for all n >= n0 }`,
+4. Practical Production Role
+Modern hybrid library sorts (such as Timsort in Python/Java and Introsort in C++ STL) switch to Insertion Sort for small partitions (typically n <= 16 to 32) due to minimal overhead and optimal cache behavior.
+• Time: Best O(n), Average/Worst Θ(n^2) | Space: O(1) | Stable: Yes.`,
     keyPoints: [
-      'Theta (Θ) gives asymptotically tight bound',
-      'Sandwiches f(n) between c1*g(n) and c2*g(n)',
+      'Running time Θ(n + I) adapts directly to input inversion count',
+      'Uses half-swaps (shifts) rather than full 3-move swaps',
+      'Widely used as the base-case sorter inside Timsort and Introsort',
     ],
   },
   {
     pageNumber: 13,
-    title: 'Omega (Ω) & Big-O (O) Notations',
-    content: `2. Omega Notation (Ω):
-Omega notation is used to define the lower bound of an algorithm in terms of time complexity.
-• It always indicates the minimum time required by an algorithm for all i/p values.
-• It describes the best case of algorithm time complexity.
+    title: 'Merge Sort: Divide-and-Conquer Decomposition & Merging',
+    content: `1. Divide-and-Conquer Blueprint
+Merge Sort guarantees O(n log n) worst-case execution by unconditionally splitting the workload into balanced halves:
+  1. Divide: Compute mid = low + floor((high - low) / 2).
+  2. Conquer: Recursively sort arr[low..mid] and arr[mid+1..high] until sub-arrays have length <= 1.
+  3. Combine (Merge): Sweep two pointers across both sorted halves, writing the smaller element (<= on left for stability) into an auxiliary buffer, then copy back.
 
-Consider function f(n) the time complexity of an algorithm & g(n) is the most significant term.
-If f(n) >= c * g(n) for all n >= n0, c > 0 & n0 >= 1
-Then we can represent f(n) as Ω(g(n)):
-f(n) = Ω(g(n))
+2. Fresh Worked Trace
+Input Array: [45, 18, 62, 29, 11, 37]
+Splitting Phase:
+              [45, 18, 62, 29, 11, 37]
+                 /                 \\
+          [45, 18, 62]         [29, 11, 37]
+           /       \\            /       \\
+       [45, 18]    [62]     [29, 11]    [37]
+        /   \\                /   \\
+      [45]  [18]           [29]  [11]
 
-3. Big-O Notation (O):
-Big-O notation represents the upper bound of the running time of an algorithm.
-• It gives the worst case time complexity.
-• It is most widely used asymptotic notation.`,
+Merging Phase:
+• [45] + [18] -> [18, 45] ; merge with [62] -> [18, 45, 62]
+• [29] + [11] -> [11, 29] ; merge with [37] -> [11, 29, 37]
+• Final Merge: [18, 45, 62] + [11, 29, 37] -> [11, 18, 29, 37, 45, 62]
+
+3. Recurrence & Engineering Profile
+• Recurrence: T(n) = 2T(n/2) + Θ(n) -> By Master Theorem (Case 2): Θ(n log n) in ALL cases.
+• Auxiliary Space: O(n) for arrays (O(log n) stack + O(1) extra nodes for linked lists).
+• Stability: Stable. Ideal for external disk sorting of datasets larger than RAM.`,
     keyPoints: [
-      'Omega (Ω) = Asymptotic Lower Bound (Best Case)',
-      'Big-O (O) = Asymptotic Upper Bound (Worst Case)',
+      'T(n) = 2T(n/2) + Θ(n) solves to guaranteed Θ(n log n) across all inputs',
+      'Stable and well suited to linked lists and external disk merge-sorting',
+      'Requires O(n) auxiliary merge buffer for contiguous arrays',
     ],
   },
   {
     pageNumber: 14,
-    title: 'Big-O Formal Definition & Constructs',
-    content: `Big-O Notation Continued:
-It shows the maximum time required for execution.
-It is defined as the condition that allows an algorithm to complete statement execution in the longest amount of time possible.
+    title: 'Quick Sort: Partition Invariants & Pivot Strategy',
+    content: `1. Core Strategy
+Unlike Merge Sort (which does work during the merge step), Quick Sort does its work during the *partition* step: it selects a pivot element p and rearranges the sub-array in place so that all elements <= p sit to its left and all elements > p sit to its right, placing p at its final sorted index.
 
-O(g(n)) = { f(n) : there exist positive constants c and n0 such that:
-0 <= f(n) <= c * g(n) for all n >= n0 }
+2. Fresh Worked Trace (Lomuto Partition with Last-Element Pivot)
+Input Array: [33, 12, 48, 21, 57, 19, 30]
+• Pivot = 30:
+  Elements <= 30: [12, 21, 19] | Pivot: [30] | Elements > 30: [33, 48, 57]
+• Left Sub-array [12, 21, 19], Pivot = 19:
+  Left: [12] | Pivot: [19] | Right: [21]  -> [12, 19, 21]
+• Right Sub-array [33, 48, 57], Pivot = 57:
+  Left: [33, 48] -> Pivot 48 -> [33, 48] | Pivot: [57] -> [33, 48, 57]
+• Combined In-Place Result: [12, 19, 21, 30, 33, 48, 57]
 
-Analysis of Programming Constructs:
-Linear, Quadratic, Cubic, Logarithmic.
+3. Avoiding O(n^2) Degeneracy
+Always picking the first or last element causes Θ(n^2) behavior on already-sorted or reverse-sorted arrays. Production implementations prevent this via:
+• Randomized pivot selection or Median-of-Three (first, middle, last).
+• Recursing on the smaller partition first and iterating on the larger one to cap stack depth at O(log n).
+• Three-way partitioning (Dutch National Flag) when many duplicate keys exist.
 
-Analyzing the efficiency of a program involves characterizing the running time & space usage of algorithms & data structure operations.
-
-1. Running Time:
-Running time of DS leads to increase in i/p size, it differs for different i/p of the same size.
-Running time is influenced by a lot of factors like h/w & s/w environment.`,
+4. Complexity Summary
+• Best & Average Case: Θ(n log n) | Worst Case: O(n^2)
+• Auxiliary Space: O(log n) expected stack | Stability: Unstable in standard in-place form.`,
     keyPoints: [
-      'f(n) <= c*g(n) for all n >= n0 represents the upper envelope',
-      'Scale factors categorize linear, polynomial, and logarithmic curves',
+      'In-place partitioning gives strong CPU cache locality and fast average runtime',
+      'Randomized or median-of-three pivot selection mitigates sorted-input O(n^2) risk',
+      'Tail-call elimination on the larger partition bounds call stack to O(log n)',
     ],
   },
   {
     pageNumber: 15,
-    title: 'Common Functions: Linear, Quadratic, Cubic',
-    content: `2. Common Functions used in Analysis:
+    title: 'Radix Sort: Non-Comparison Digit-Wise Sorting',
+    content: `1. Bypassing the Ω(n log n) Comparison Barrier
+Radix Sort orders fixed-width integers or strings without comparing whole keys directly. Least Significant Digit (LSD) Radix Sort processes one digit position at a time—from units to most significant digit—using a *stable* bucket subroutine (typically Counting Sort) on each pass. Stability ensures that ties on higher-order digits preserve the ordering established by earlier lower-order passes.
 
-1. The Linear Function f(n) = n => O(n)
-• It is important function.
-• An algorithm has a linear time complexity if its execution time increases at the same rate as the input size.
-• eg: A loop that iterates through each element of a list once has a linear time complexity.
+2. Fresh Worked Trace (Base b = 10, d = 3 digits)
+Input Array: [418, 27, 503, 92, 145, 6]
+Zero-Padded View: [418, 027, 503, 092, 145, 006]
 
-2. The Quadratic Function f(n) = n^2 => O(n^2)
-• An algorithm has a quadratic time complexity if its execution time increases with the square of the input size.
-• A nested loop, where each loop iterates through the input size, would result in quadratic time complexity.
+• Pass 1 (1s digit — stable distribution into buckets 0..9):
+  2: 092 | 3: 503 | 5: 145 | 6: 006 | 7: 027 | 8: 418
+  After Pass 1: [092, 503, 145, 006, 027, 418]
 
-3. The Cubic Function f(n) = n^3 => O(n^3)
-• An algorithm has a cubic time complexity if its execution time increases with the cube of the input size.
-• This often occurs with three nested loops, each iterating through the input.`,
+• Pass 2 (10s digit — ties preserve Pass 1 order):
+  0: 503, 006 | 1: 418 | 2: 027 | 4: 145 | 9: 092
+  After Pass 2: [503, 006, 418, 027, 145, 092]
+
+• Pass 3 (100s digit — ties preserve Pass 2 order):
+  0: 006, 027, 092 | 1: 145 | 4: 418 | 5: 503
+  Final Sorted Array: [6, 27, 92, 145, 418, 503]
+
+3. Complexity Analysis
+• Time Complexity: Θ(d · (n + b)), where d is digit count and b is radix/base.
+• Auxiliary Space: Θ(n + b) | Stability: Stable.`,
     keyPoints: [
-      'Single loop -> O(n)',
-      'Double nested loop -> O(n^2)',
-      'Triple nested loop -> O(n^3)',
+      'Requires a stable per-digit pass (Counting Sort) to preserve lower-digit order',
+      'Runs in linear time Θ(n) when digit count d and base b are bounded constants',
+      'Choice of base b (e.g., 256 byte-wise radix) balances pass count vs. histogram memory',
     ],
   },
   {
     pageNumber: 16,
-    title: 'The Logarithmic Function O(log n)',
-    content: `4. The Logarithmic Function f(n) = log n => O(log n)
+    title: 'Comparative Decision Matrix & Academic References',
+    content: `1. Algorithm Selection Summary
 
-• An algorithm has a logarithmic time complexity if its execution time increases logarithmically with the input size.
-• This is often seen in algorithms that repeatedly divide the problem into smaller subproblems, like binary search.
-• Logarithmic O(log n) means execution time grows very slowly as the i/p size increases, typically in a divide-&-conquer approach.
+| Algorithm | Best Time | Avg Time | Worst Time | Aux. Space | Stable? | Best Use Case |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| Linear Search | O(1) | Θ(n) | Θ(n) | O(1) | N/A | Small or unsorted lists |
+| Binary Search | O(1) | Θ(log n) | Θ(log n) | O(1) | N/A | Static sorted arrays |
+| Selection Sort | Θ(n^2) | Θ(n^2) | Θ(n^2) | O(1) | No | Minimizing swap writes |
+| Bubble Sort* | O(n) | Θ(n^2) | Θ(n^2) | O(1) | Yes | Teaching / tiny inputs |
+| Insertion Sort | O(n) | Θ(n^2) | Θ(n^2) | O(1) | Yes | Nearly sorted / small slices |
+| Merge Sort | Θ(n log n) | Θ(n log n) | Θ(n log n) | O(n) | Yes | Guaranteed worst case / external sort |
+| Quick Sort | Θ(n log n) | Θ(n log n) | O(n^2) | O(log n) | No | General in-memory array sort |
+| Radix Sort | Θ(d(n+b)) | Θ(d(n+b)) | Θ(d(n+b)) | Θ(n+b) | Yes | Fixed-width integer / key batches |
 
-Summary:
-The time complexity of programming constructs like linear, quadratic, cubic & logarithmic functions describes how their execution time scales with the input size.`,
+*With early-exit swapped flag enabled.
+
+2. Academic & Textbook References (Further Reading)
+1. T. H. Cormen, C. E. Leiserson, R. L. Rivest, and C. Stein, *Introduction to Algorithms*, 4th ed., MIT Press, 2022 (Chapters 2, 3, 7, 8).
+2. D. E. Knuth, *The Art of Computer Programming, Vol. 3: Sorting and Searching*, 2nd ed., Addison-Wesley, 1998.
+3. R. Sedgewick and K. Wayne, *Algorithms*, 4th ed., Addison-Wesley, 2011 (Chapter 2).
+4. M. A. Weiss, *Data Structures and Algorithm Analysis in C++*, 4th ed., Pearson, 2014.`,
     keyPoints: [
-      'O(log n) halves search space each iteration',
-      'Standard for binary search, balanced trees, and divide-and-conquer steps',
-    ],
-  },
-  {
-    pageNumber: 17,
-    title: 'Searching Fundamentals & Types',
-    content: `Searching:
-Searching is a technique of finding an element in a given list of elements.
-
-List of element could be represented using an:
-1. Array
-2. Linked list
-3. Binary tree
-4. B-tree
-5. Heap
-
-Searching is one of the core computer science algorithms.
-We know that today computers store a lot of information.
-To retrieve this information proficiently we need very efficient searching algorithms.
-
-Types of Searching:
-1. Linear Search (Sequential Search)
-2. Binary Search
-3. Sentinel Search`,
-    keyPoints: [
-      'Linear Search: Unsorted or sorted arrays, O(n)',
-      'Binary Search: Sorted arrays only, O(log n)',
-      'Sentinel Search: Reduces conditional bound checks in linear scan',
-    ],
-  },
-  {
-    pageNumber: 18,
-    title: 'Sequential / Linear Search Algorithm',
-    content: `1. Sequential Search (Linear Search):
-Simple method of searching.
-Element is searched in sequential manner.
-This algorithm can be applied on both sorted & unsorted list.
-
-Algorithm Steps:
-1. Accept element from user which you want to search.
-2. Compare the search element with the 0th location element in the list.
-3. If both are equal then search is successful. Stop the search & print the found msg.
-4. If both are not equal then next element in the list is compared with search element.
-5. Repeat step 3 & 4 until search element is compared with last element.
-6. If none of element matches with element to search, then display msg: "Element not found."`,
-    keyPoints: [
-      'Scans array index by index from 0 to n-1',
-      'Stops immediately upon match or terminates at array boundary',
-    ],
-  },
-  {
-    pageNumber: 19,
-    title: 'Linear Search Trace Example',
-    content: `Example:
-Find position of element 50 using linear search algorithm in given sequence:
-[ 10, 20, 30, 40, 50, 60 ]
-
-Step 1:
-Index:   0    1    2    3    4    5    | Search ele: 50
-Arr:   [10 | 20 | 30 | 40 | 50 | 60]
-Compare 0th element: 10 != 50 => Compare next element.
-
-Step 2:
-Compare 1st element: 20 != 50 => Compare next element.
-
-Step 3:
-Compare 2nd element: 30 != 50 => Compare next element.
-
-Step 4:
-Compare 3rd element: 40 != 50 => Compare next element.
-
-Step 5:
-Compare 4th position element: 50 == 50
-Print the element & position (index 4 / position 5) & stop the search.`,
-    keyPoints: [
-      'Evaluates comparisons step by step until element match is found',
-      'Terminates in 5 comparisons for target 50',
-    ],
-  },
-  {
-    pageNumber: 20,
-    title: 'Analysis of Linear Search',
-    content: `Analysis of Linear Search:
-Total number of comparisons are N.
-
-Time Complexity:
-• Best Case = O(1) [Element found at 0th position]
-• Average Case = O((n+1)/2) = O(n)
-• Worst Case = O(n) [Element at last position or not present]
-
-Space Complexity = O(1)
-
-Advantages:
-• The linear search is simple.
-• This algorithm is applied on both sorted & unsorted list.
-
-Disadvantages:
-• Search time is not efficient when list is large & maximum number of comparison are N.`,
-    keyPoints: [
-      'Best Case: O(1)',
-      'Average Case: O(n)',
-      'Worst Case: O(n)',
-      'Auxiliary Space: O(1)',
-    ],
-  },
-  {
-    pageNumber: 21,
-    title: 'Binary Search Algorithm',
-    content: `2. Binary Search:
-Fast searching technique.
-This algorithm can be applied only on sorted list.
-
-Mid of array = (Lower + Upper) / 2
-
-Algorithm:
-1. Accept element from user which is to be searched.
-2. Search element is compared with mid element of the list:
-   - If they are equal, then the element is found.
-3. Otherwise the list is divided into two parts:
-   - First part contains first element to (mid - 1) element.
-   - Another part contains (mid + 1) to last element in list.
-4. If search element is less than mid then continue search in 1st part, otherwise in 2nd part.
-5. Repeat step 2, 3 & 4 until element is found or the division of part gives only one element.`,
-    keyPoints: [
-      'Prerequisite: List must be sorted',
-      'Divides array into halves based on mid comparison',
-    ],
-  },
-  {
-    pageNumber: 22,
-    title: 'Binary Search Tracing (Example 1)',
-    content: `Example:
-Find position of element 88 using binary search in array:
-A = { 77, 33, 44, 11, 88, 22, 66, 55 }
-
-Sorted List:
-A = { 11, 22, 33, 44, 55, 66, 77, 88 }
-Index: 0   1   2   3   4   5   6   7
-
-Lower = 0, Upper = 7
-Mid = (0 + 7) / 2 = 3 (element = 44)
-
-Check 44 == 88 -> No
-88 > 44 -> Search in Second Part!
-
-Then:
-Lower = mid + 1 = 3 + 1 = 4
-Upper = 7
-Mid = (4 + 7) / 2 = 5 (element = 66)`,
-    keyPoints: [
-      'Pass 1: Mid index 3 (44) < 88 -> shift lower to 4',
-      'Pass 2: Mid index 5 (66) < 88 -> shift lower to 6',
-    ],
-  },
-  {
-    pageNumber: 23,
-    title: 'Binary Search Tracing Continued & Complexity',
-    content: `Pass 2 Continued:
-Element at index 5 is 66.
-Check 66 == 88 -> No
-88 > 66 -> continue in 2nd part.
-
-Lower = mid + 1 = 5 + 1 = 6
-Upper = 7
-Mid = (6 + 7) / 2 = 6 (element = 77)
-
-Check 77 == 88 -> No
-88 > 77 -> search in 2nd part.
-Lower = mid + 1 = 6 + 1 = 7
-Mid = (7 + 7) / 2 = 7 (element = 88)
-
-Check 88 == 88 -> Yes!
-Element is found at location index 7 (Position 8).
-
-Analysis of Binary Search:
-Time Complexity:
-• Best Case = O(1) [Found at initial mid]
-• Average Case = O(log n)
-• Worst Case = O(log n)`,
-    keyPoints: [
-      'Found element 88 at index 7 after 4 binary comparisons',
-      'Best Case: O(1), Average/Worst: O(log n)',
-    ],
-  },
-  {
-    pageNumber: 24,
-    title: 'Binary Search Average/Worst Case Analysis',
-    content: `Average Case Time Complexity Derivation:
-Average Case = log n * (log n + 1) / (2 log n) = O(log n)
-Worst Case = O(log n)
-
-Space Complexity:
-• Iterative Implementation: O(1)
-• Recursive Implementation: O(log n) [Call stack frames]
-
-Comparison Matrix:
-| Algorithm | Best Time | Avg Time | Worst Time | Space | Sorted Required? |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| **Linear Search** | O(1) | O(n) | O(n) | O(1) | No |
-| **Binary Search** | O(1) | O(log n) | O(log n) | O(1) / O(log n) | Yes |`,
-    keyPoints: [
-      'Binary search guarantees O(log n) worst-case time',
-      'Auxiliary space is O(1) for iterative version',
-    ],
-  },
-  {
-    pageNumber: 25,
-    title: 'Sorting Overview & Selection Sort',
-    content: `Sorting:
-Sorting is a technique which is used to rearrange the data elements of a list in a standard form of ascending or descending order, which may be numerical, lexicographical or any user-defined order.
-The sorting algorithms are important as it reduces the complexity of a problem.
-
-Types of Sorting Techniques:
-1. Comparison-based:
-   Bubble sort, Insertion sort, Selection sort, Quick sort, Merge sort, Heap sort.
-2. Non-Comparison Based:
-   Counting sort, Radix sort.
-
-Selection Sort:
-Selection sort is a comparison-based sorting algorithm.
-It sorts an array by repeatedly selecting the smallest (or largest) element from the unsorted portion & swapping it with the first unsorted element.
-This process continues until the entire array is sorted.`,
-    keyPoints: [
-      'Comparison-based sorts lower bound: Ω(n log n)',
-      'Selection sort repeatedly extracts minimum element from unsorted sub-array',
-    ],
-  },
-  {
-    pageNumber: 26,
-    title: 'Selection Sort Algorithm & Tracing',
-    content: `Selection Sort Algorithm:
-1. First we find the smallest element and swap it with the first element. This way we get the smallest element at its correct position.
-2. Then we find the smallest among remaining elements & swap it with the second element.
-3. We keep doing this until we get all elements moved to correct position.
-
-Example:
-Array: [ 64, 25, 12, 22, 11 ]
-
-Step 1:
-Current element = 64 (index 0)
-Min element in [64, 25, 12, 22, 11] is 11 (index 4).
-Swap 64 and 11:
-Array becomes: [ 11 | 25, 12, 22, 64 ]
-
-Step 2:
-Current element = 25 (index 1)
-Min element in [25, 12, 22, 64] is 12 (index 2).
-Swap 25 and 12:
-Array becomes: [ 11, 12 | 25, 22, 64 ]`,
-    keyPoints: [
-      'Pass 1 swaps 64 <-> 11',
-      'Pass 2 swaps 25 <-> 12',
-    ],
-  },
-  {
-    pageNumber: 27,
-    title: 'Selection Sort Final Steps & Bubble Sort Intro',
-    content: `Selection Sort Step 3 to 6:
-Step 3:
-Current element = 25 (index 2)
-Min element in [25, 22, 64] is 22 (index 3).
-Swap 25 and 22:
-Array becomes: [ 11, 12, 22 | 25, 64 ]
-
-Step 4:
-Current element = 25 (index 3)
-Min element in [25, 64] is 25 (index 3).
-No swap required.
-
-Step 5:
-Current element = 64 (index 4).
-Final Sorted Array: [ 11, 12, 22, 25, 64 ]
-
-Bubble Sort:
-Bubble sort is the simplest sorting algorithm that works by repeatedly swapping the adjacent elements if they are in the wrong order.
-Not suitable for large data sets.`,
-    keyPoints: [
-      'Selection Sort Time: O(n^2) all cases, Space: O(1)',
-      'Bubble Sort: Adjacent pairwise comparisons and swaps',
-    ],
-  },
-  {
-    pageNumber: 28,
-    title: 'Bubble Sort Passes & Tracing',
-    content: `Bubble Sort Mechanics:
-Multiple passes are required.
-• After the 1st pass, the largest element goes to end.
-• After the 2nd pass, the second largest element goes to second last position, & so on.
-In every pass, only those elements are processed that have not moved to correct position.
-The process is repeated in unsorted list until all the elements get sorted.
-
-Example:
-Consider the array with elements: [ 5, 6, 1, 3 ]
-
-Step 1 (Pass 1): Placing 1st largest element at correct position
-i = 0: [5, 6, 1, 3] -> (5 < 6: No swap) -> [5, 6, 1, 3]
-i = 1: [5, 6, 1, 3] -> (6 > 1: Swap!)  -> [5, 1, 6, 3]
-i = 2: [5, 1, 6, 3] -> (6 > 3: Swap!)  -> [5, 1, 3, 6] (6 sorted at end!)`,
-    keyPoints: [
-      'Pass 1 bubbles largest value 6 to index 3',
-      'Comparisons reduce by 1 each subsequent pass',
-    ],
-  },
-  {
-    pageNumber: 29,
-    title: 'Bubble Sort Pass 2, 3 & Complexity',
-    content: `Bubble Sort Tracing Continued:
-
-Step 2 (Pass 2):
-i = 0: [5, 1, 3, 6] -> (5 > 1: Swap!)  -> [1, 5, 3, 6]
-i = 1: [1, 5, 3, 6] -> (5 > 3: Swap!)  -> [1, 3, 5, 6] (5 sorted at index 2!)
-
-Step 3 (Pass 3):
-i = 0: [1, 3, 5, 6] -> (1 < 3: No swap) -> [1, 3, 5, 6]
-Sorted Array: [ 1, 3, 5, 6 ]
-
-Complexity:
-• Time Complexity: O(n^2) [Best Case with optimization flag: O(n)]
-• Space Complexity: O(1)
-
-Advantages:
-- Easy to understand & implement.
-- Does not require any additional memory space.
-- Stable sorting algorithm.
-
-Disadvantages:
-- Not suitable for large data sets.
-- Limited real world applications.`,
-    keyPoints: [
-      'Time Complexity: O(n^2)',
-      'Space Complexity: O(1)',
-      'Stable: Preserves relative order of duplicate elements',
-    ],
-  },
-  {
-    pageNumber: 30,
-    title: 'Insertion Sort Concepts & Algorithm Steps',
-    content: `3. Insertion Sort:
-Simple method to sort numbers in ascending or descending order.
-It follows the incremental method.
-Here a sub-list is maintained to be sorted which is always sorted.
-The array is searched sequentially & unsorted items are moved & inserted into the sorted sub-list.
-• Not suitable for larger data sets.
-• Time Complexity = O(n^2)
-
-Algorithm Steps:
-1. Start with the second element as the first element is assumed to be sorted.
-2. Compare the second element with 1st, if 2nd is smaller then swap them.
-3. Move to 3rd element, compare it with first two elements & put it in correct position.
-4. Repeat until the entire array is sorted.`,
-    keyPoints: [
-      'Maintains sorted prefix on left, unsorted suffix on right',
-      'Best Case (Already sorted): O(n) comparisons',
-      'Worst Case (Reverse sorted): O(n^2)',
-    ],
-  },
-  {
-    pageNumber: 31,
-    title: 'Insertion Sort Step Tracing',
-    content: `Example:
-Initially Array = [ 23, 1, 10, 5, 2 ]
-First element [23] is assumed sorted.
-
-First Pass:
-Current element = 1
-Compare 1 & 23 -> 1 is smaller so shift 23 right and place 1:
-Sorted part: [ 1, 23 | 10, 5, 2 ]
-
-Second Pass:
-Current element = 10
-Compare 10 with 23 and 1:
-10 < 23 and 10 > 1 => insert 10 between 1 & 23.
-Sorted part: [ 1, 10, 23 | 5, 2 ]`,
-    keyPoints: [
-      'Pass 1 places 1 -> [1, 23]',
-      'Pass 2 shifts 23 right, inserts 10 -> [1, 10, 23]',
-    ],
-  },
-  {
-    pageNumber: 32,
-    title: 'Insertion Sort Passes 3 & 4 and Shifting',
-    content: `Third Pass:
-Array: [ 1, 10, 23, 5, 2 ]
-Current element = 5
-Compare 5 with 1, 10, 23:
-10 > 5 and 23 > 5
-Insert 5 between 1 & 10.
-Sorted part: [ 1, 5, 10, 23 | 2 ]
-
-Fourth Pass:
-Current element = 2
-Compare 2 with 1, 5, 10, 23:
-Insert 2 between 1 & 5.
-Sorted Array: [ 1, 2, 5, 10, 23 ]
-
-Example 2 (Card insertion method):
-Remove key element from array to create space, shift larger elements right, then insert key into vacated slot.`,
-    keyPoints: [
-      'Pass 3 inserts 5 -> [1, 5, 10, 23]',
-      'Pass 4 inserts 2 -> [1, 2, 5, 10, 23] (Final)',
-    ],
-  },
-  {
-    pageNumber: 33,
-    title: 'Insertion Sort Shifting Mechanism',
-    content: `Shift all elements greater than key by one index to right:
-Sorted: [4, 7 | 6, 5] (Key = 6)
-1. Remove key 6: Space created at index 2.
-2. Compare 7 with 6: 7 > 6 -> Move 7 to index 2.
-3. Compare 4 with 6: 4 < 6 -> No shifting.
-4. Fill 6 into space at index 1:
-Array becomes: [ 4, 6, 7 | 5 ]
-
-Next: Including 5 (Key = 5):
-1. Shift 7 and 6 to right.
-2. Insert 5 at index 1:
-Array becomes: [ 4, 5, 6, 7 ]`,
-    keyPoints: [
-      'In-place shift eliminates full swaps, replacing with single writes',
-    ],
-  },
-  {
-    pageNumber: 34,
-    title: 'Merge Sort: Divide & Conquer',
-    content: `4. Merge Sort:
-Merge sort is a popular sorting algorithm known for its efficiency & stability.
-It follows the "divide and conquer" approach.
-It works by recursively dividing the input array into two halves, recursively sorting the two halves & finally merging them back together to obtain the sorted array.
-
-Step by step explanation:
-1. Divide:
-Divide the list or array recursively into two halves until it can no more be divided (single element base case).
-
-2. Conquer:
-Each sub-array is sorted individually using recursive calls.
-
-3. Merge:
-The sorted sub-arrays are merged back together in sorted order.`,
-    keyPoints: [
-      'Divide: Find mid = (low + high)/2',
-      'Conquer: Recursively sort left and right halves',
-      'Merge: Two-pointer zip into temporary array',
-    ],
-  },
-  {
-    pageNumber: 35,
-    title: 'Merge Sort Tree Splitting Diagram',
-    content: `Merge Sort Splitting Tree Example:
-Array to be sorted: [ 38, 27, 43, 10 ]
-
-Step 1: Splitting array into two equal halves
-               [ 38, 27, 43, 10 ]
-                 /            \\
-           [ 38, 27 ]      [ 43, 10 ]
-
-Step 2: Splitting sub-arrays into single unit length cells
-           [ 38, 27 ]      [ 43, 10 ]
-            /      \\        /      \\
-          [38]    [27]    [43]    [10]`,
-    keyPoints: [
-      'Tree depth is log2(n) levels',
-      'Leaves represent trivially sorted single-element arrays',
-    ],
-  },
-  {
-    pageNumber: 36,
-    title: 'Merge Sort Merging Phase & Complexity',
-    content: `Step 3: Merging unit length cells into sorted sub-arrays
-[38] and [27] ──(Merge)──> [ 27, 38 ]
-[43] and [10] ──(Merge)──> [ 10, 43 ]
-
-Step 4: Merging sorted sub-arrays into sorted array
-[ 27, 38 ] and [ 10, 43 ] ──(Merge)──> [ 10, 27, 38, 43 ]
-
-Complexity Analysis:
-• Time Complexity = O(n log n) [Best, Average, and Worst Case]
-• Space Complexity = O(n) [Requires temporary merge buffer]
-
-Advantages:
-1. Stability (preserves order of identical keys).
-2. Guaranteed worst-case performance O(n log n).
-3. Simple to implement on linked lists (O(1) auxiliary space for linked lists).
-4. Naturally parallelizable.`,
-    keyPoints: [
-      'Time Complexity: Θ(n log n) across all cases',
-      'Space Complexity: O(n)',
-      'Highly stable and predictable',
-    ],
-  },
-  {
-    pageNumber: 37,
-    title: 'Quick Sort: Partition Algorithm',
-    content: `5. Quick Sort:
-Quick sort is a sorting algorithm based on Divide & Conquer that picks an element as a pivot and partitions the array around the pivot.
-
-Algorithm:
-1. Choose a Pivot:
-Select the element from the array as the pivot (First element, Last element, Random element, or Median).
-
-2. Partition the Array:
-Rearrange the array around the pivot.
-After partitioning, all elements smaller than the pivot will be on its left & greater than pivot will be on its right.
-
-3. Recursively Call:
-Recursively apply the same process to the two partitioned sub-arrays.
-
-4. Base Case:
-The recursion stops when there is only one element left in the sub-array, as a single element is already sorted.`,
-    keyPoints: [
-      'In-place partition: elements < pivot left, elements > pivot right',
-      'Average Time: O(n log n), Worst Time (poor pivot): O(n^2)',
-    ],
-  },
-  {
-    pageNumber: 38,
-    title: 'Quick Sort Partition Tracing Example',
-    content: `Example:
-Array: [ 7, 1, 3, 5, 2, 6, 4 ]
-Pivot chosen = 4
-
-Rearrange array so 4 comes in correct position (all elements < 4 to left, > 4 to right):
-Partition result:
-Left of 4: [ 1, 3, 2 ] | Pivot: [ 4 ] | Right of 4: [ 7, 5, 6 ]
-
-Apply partition on Left of 4: [ 1, 3, 2 ]
-Pivot = 2
-Left of 2: [ 1 ] | Pivot: [ 2 ] | Right of 2: [ 3 ]
-Result: [ 1, 2, 3 ]
-
-Apply partition on Right of 4: [ 7, 5, 6 ]
-Pivot = 6
-Left of 6: [ 5 ] | Pivot: [ 6 ] | Right of 6: [ 7 ]
-Result: [ 5, 6, 7 ]`,
-    keyPoints: [
-      'Left partition: [1, 2, 3]',
-      'Center pivot: [4]',
-      'Right partition: [5, 6, 7]',
-    ],
-  },
-  {
-    pageNumber: 39,
-    title: 'Quick Sort Completion & Radix Sort Algorithm',
-    content: `Final Quick Sort Array:
-[ 1, 2, 3, 4, 5, 6, 7 ]
-All elements in correct position!
-
-6. Radix Sort:
-Radix sort is a step-wise non-comparison sorting algorithm that starts the sorting from the least significant digit (LSD) to the most significant digit (MSD) of the input elements.
-
-Algorithm:
-1. Check whether all input elements have same number of digits. If not, find maximum number of digits and pad leading zeros to smaller ones.
-2. Take the least significant digit of each element.
-3. Sort these digits & change the order based on the output achieved (using a stable sort like Counting Sort).
-4. Repeat step 2 for next LSD until all digits are sorted.
-5. The final list achieved after k-th loop is sorted!`,
-    keyPoints: [
-      'Non-comparison integer sort running in O(d * (n + b)) time',
-      'd = number of digits, b = base/radix (typically 10)',
-    ],
-  },
-  {
-    pageNumber: 40,
-    title: 'Radix Sort Complete Tracing Example',
-    content: `Example:
-Sort elements: [ 904, 46, 5, 74, 62, 1 ]
-Pad with leading zeros: [ 904, 046, 005, 074, 062, 001 ]
-
-Pass 1 (Sort by Least Significant Digit - 1s place):
-001 (1), 062 (2), 904 (4), 074 (4), 005 (5), 046 (6)
-Array after Pass 1: [ 001, 062, 904, 074, 005, 046 ]
-
-Pass 2 (Sort by 10s place digit):
-001 (0), 005 (0), 904 (0), 046 (4), 062 (6), 074 (7)
-Array after Pass 2: [ 001, 005, 904, 046, 062, 074 ]
-
-Pass 3 (Sort by Most Significant Digit - 100s place):
-001 (0), 005 (0), 046 (0), 062 (0), 074 (0), 904 (9)
-Final Sorted Array: [ 1, 5, 46, 62, 74, 904 ]
-
-Practice Exercise:
-Apply Radix Sort on: [ 15, 1, 321, 10, 802, 2, 123, 90, 109, 11 ]`,
-    keyPoints: [
-      'Pass 1 (units digit) -> Pass 2 (tens digit) -> Pass 3 (hundreds digit)',
-      'Stable buckets preserve intermediate order',
-      'Final Array is strictly sorted in ascending order',
+      'Match sorting choice to stability, memory budget, and input distribution',
+      'All mathematical bounds above follow standard peer-reviewed algorithm analysis',
+      'Consult cited textbooks for formal proofs of Master Theorem and Stirling bounds',
     ],
   },
 ];
@@ -991,575 +481,314 @@ Apply Radix Sort on: [ 15, 1, 321, 10, 802, 2, 123, 90, 109, 11 ]`,
 export const DSA_HASHING_PAGES: PdfPageContent[] = [
   {
     pageNumber: 1,
-    title: 'Unit I: Hashing Introduction & Motivation',
-    content: `Unit I: Hashing
+    title: 'Direct-Address Tables vs. Hash Tables',
+    content: `Unit II: Hashing, Dynamic Indexing, and Probabilistic Skip Lists
 
-Hashing:
-Hashing is the process of indexing and retrieving element (data) in a data structure to provide faster way of finding the element using the hash key.
-• The main objective of hashing is to get time complexity O(1).
-• With hashing we get O(1) search time on average and O(n) search time on worst case.
+1. Engineering Motivation: Fast Dictionary Lookups
+Many core software components—database indexes, compiler symbol tables, session caches, and DNS resolvers—require a Dictionary ADT supporting three primary operations by key: Insert(k, v), Lookup(k), and Delete(k).
 
-Need of Hashing:
-Suppose we want to design a system for storing students record and we want to perform following operations efficiently:
-Insert, Search & Delete operation on basis of student Id.
+• Unsorted Array / Linked List: O(n) lookup.
+• Balanced Binary Search Tree (AVL / Red-Black): O(log n) worst-case lookup, insert, and delete.
+• Direct-Address Array: If keys belong to a small integer range {0, 1, ..., U - 1}, storing record k at table[k] achieves O(1) worst-case access. However, when keys are 64-bit identifiers or strings (U >> actual stored records n), allocating an array of size U wastes gigabytes of unused memory.
 
-Class studentInfo {
-    long Id;
-    String name;
-    String class;
-};`,
+2. The Hash Table Solution
+A Hash Table compresses the huge key universe U into a compact array T[0..m - 1] of size m = Θ(n) using a deterministic mapping function:
+  h : U -> {0, 1, ..., m - 1}
+Under a well-chosen hash function and controlled occupancy, Insert, Lookup, and Delete achieve O(1) expected time while consuming O(n) memory.`,
     keyPoints: [
-      'Hashing maps keys to indices in O(1) expected time',
-      'Supports efficient Insert, Search, and Delete operations',
-      'Replaces linear and tree lookups for key-value systems',
+      'Direct addressing achieves O(1) time but fails when universe U >> n',
+      'Hash functions map arbitrary keys into compact slot indices 0..m-1',
+      'Target performance: O(1) expected time with O(n) storage footprint',
     ],
-    diagramText: `[ Key / ID ] ──(Hash Function h(k))──> [ Array Index ] ──> [ Record / Data ]`,
+    diagramText: `[ Key Universe U ] ──(Hash Function h(k))──> [ Compact Table T[0..m-1] ] ──> [ Stored Record ]`,
   },
   {
     pageNumber: 2,
-    title: 'Hash Table Structure & Comparison',
-    content: `Data Structure Performance Comparison:
-• An array implementation would take O(log n) time in binary search (if sorted) or O(n) unsorted.
-• A linked list implementation would take O(n) time.
-So is there an alternative to get O(1) access time?
-So here comes the concept of hashing!
+    title: 'Core Hashing Terminology & Load Factor Analysis',
+    content: `Precision in hashing terminology is essential when reasoning about collision behavior and memory sizing:
 
-Hash Table:
-Hash table is a data structure used for storing and retrieving data quickly.
-All data is inserted into hash table based on hash key value. It is used to map the data with the index in hash table.
-
-Schematic:
-Key ──> [ Hash Function ] ──> Index: 0, 1, 2, 3, 4, 5 ... N in Hash Table [Actual Data Stored]`,
+• Table Size (m): Total number of addressable buckets/slots in the underlying array.
+• Stored Record Count (n): Number of active key-value entries currently held in the table.
+• Bucket & Slot: A bucket is a storage unit addressed by a hash value; in disk-backed hash files each bucket may hold s >= 1 record slots.
+• Load Factor (α): The occupancy ratio measuring how full the table is:
+    α = n / m   (or α = n / (b · s) for multi-slot buckets)
+  - In Separate Chaining, α represents the average linked-list length per bucket and may exceed 1.
+  - In Open Addressing, every item occupies a table slot directly, so α must strictly satisfy 0 <= α <= 1.
+• Collision: Occurs whenever two distinct keys k1 != k2 map to the same home bucket: h(k1) = h(k2). By the Pigeonhole Principle, collisions are mathematically unavoidable whenever |U| > m.
+• Synonyms: Distinct keys that share the same home hash index.
+• Probe Sequence: The deterministic sequence of alternate indices inspected when resolving a collision in Open Addressing.
+• Overflow: Attempting to insert into a bucket or fixed table that has reached full capacity.`,
     keyPoints: [
-      'Array binary search: O(log n), Linked list: O(n)',
-      'Hash table achieves O(1) average lookup',
-      'Hash Function acts as the translation engine from Key space to Index space',
+      'Load factor α = n / m governs average probe count and chain length',
+      'Collisions occur whenever h(k1) = h(k2) for k1 != k2',
+      'Open addressing requires α < 1; separate chaining tolerates α >= 1',
     ],
   },
   {
     pageNumber: 3,
-    title: 'Buckets, Collision, Probe & Overflow Terminology',
-    content: `Key Hashing Terminology:
+    title: 'Hash Function Design: Division & Multiplication Methods',
+    content: `A strong non-cryptographic hash function for data structures should (a) compute in O(1) time, (b) depend on every bit/character of the key, and (c) distribute real-world key patterns uniformly across {0..m - 1}.
 
-Buckets:
-A bucket is in a hash file a unit of storage (typically a disk block) that can hold one or more records. The hash table consists of b buckets and each bucket consists of s slots. (Usually s = 1).
+1. Division Method
+  h(k) = k mod m
+• Choosing m: Avoid powers of 2 (since k mod 2^p keeps only the lowest p bits) and powers of 10 (for decimal keys). Selecting a prime m far from exact powers of 2 reduces systematic collisions.
+• Fresh Worked Example (m = 13):
+  - k = 104 -> 104 mod 13 = 0  -> Slot [0]
+  - k = 119 -> 119 mod 13 = 2  -> Slot [2]
+  - k = 207 -> 207 mod 13 = 12 -> Slot [12]
 
-Collision:
-Collision is situation in which hash function returns the same address for more than one record. (h(k1) == h(k2) for k1 != k2).
-
-Probe:
-Alternative list of location produced after collision occurs.
-
-Synonym:
-The set of keys that hash to the same location are called as synonyms.
-
-Overflow:
-When hash table becomes full and new record needs to be inserted, then it is called overflow. An overflow occurs when we hash a new identifier into a full bucket.`,
+2. Multiplication Method (Knuth)
+  h(k) = floor( m · ((k · A) mod 1) ),   where 0 < A < 1
+• Advantage: Table size m is unconstrained and can be a convenient power of 2 (allowing bit-shift extraction in hardware).
+• Donald Knuth suggested A ≈ (sqrt(5) - 1) / 2 ≈ 0.6180339887 (inverse golden ratio) to spread sequential keys evenly.
+• Fresh Worked Example (k = 53, m = 16, A = 0.618034):
+  - k · A = 53 × 0.618034 = 32.755802
+  - Fractional part = 0.755802
+  - floor(16 × 0.755802) = floor(12.0928) = 12 -> Slot [12]`,
     keyPoints: [
-      'Bucket: Unit of storage holding s slots',
-      'Collision: Two distinct keys mapping to identical hash index',
-      'Synonyms: Set of keys {k1, k2, ...} where h(k1) = h(k2)',
-      'Overflow: Insertion attempt into already saturated bucket',
+      'Division method works best with prime m not close to 2^p',
+      'Multiplication method works cleanly with power-of-2 table sizes',
+      'Bit-mixing across the full key prevents clustered hashes on structured IDs',
     ],
   },
   {
     pageNumber: 4,
-    title: 'Perfect Hash Function & Load Factor (λ)',
-    content: `Perfect Hash Function:
-It is a function that maps distinct key elements into hash table with no collision.
+    title: 'Folding, Mid-Square & Universal Hash Families',
+    content: `1. Folding Method
+Useful for multi-word keys (e.g., 8-digit account codes or strings): partition the key into fixed-width chunks and combine them via addition or bitwise XOR before applying mod m.
+• Fresh Worked Example (key = 48129304, 4-digit chunks, m = 10000):
+  - Split into 4812 and 9304 -> 4812 + 9304 = 14116 -> 14116 mod 10000 = 4116.
 
-Load Factor or Load Density of Hash Table:
-λ = n / m
-Where:
-• n = no. of elements stored in table.
-• m = size of table.
+2. Mid-Square Method
+Square the integer key k and extract the middle r digits/bits of k^2. Because middle bits depend on almost every input digit during multiplication, small input differences propagate into the hash index.
+• Fresh Worked Example (key = 247, m = 1000):
+  - 247^2 = 61009 -> middle 3 digits = 100 -> Slot [100].
 
-Hash Functions:
-A hash function is any function that can be used to map a data set of an random size to a data set of a fixed size, which falls into the hash table.
-The values returned by a hash function are called hash values, hash codes, hash sums or hashes.
-
-Properties of Good Hash Functions:
-1. Easy to compute & quick to compute.
-2. Minimize collisions.
-3. Distribute key values evenly in hash table (Uniform Hashing).
-4. Use all information provided in the key.`,
+3. Universal Hashing (Carter & Wegman, 1979)
+For *any* fixed deterministic hash function h, an adversary can craft n keys that all collide in one bucket, degrading a web server's hash table to O(n) per request (Hash-Flooding DoS).
+Universal hashing prevents this by choosing h uniformly at random at table initialization from a universal family H satisfying:
+  Pr[h(x) = h(y)] <= 1 / m   for every distinct pair x != y.
+A standard prime-field construction picks prime p > max key, random a ∈ {1..p-1}, random b ∈ {0..p-1}:
+  h_{a,b}(k) = ((a · k + b) mod p) mod m`,
     keyPoints: [
-      'Load Factor λ = n / m (elements / table capacity)',
-      'Uniform distribution avoids clustering',
-      'Computation must be O(1) with minimal CPU overhead',
+      'Folding & mid-square mix all digits of large keys into compact indices',
+      'Any fixed hash function is vulnerable to adversarial worst-case inputs',
+      'Universal hashing guarantees O(1) expected lookup against arbitrary inputs',
     ],
   },
   {
     pageNumber: 5,
-    title: 'Hash Function: Division Method',
-    content: `The hash function converts the key into the table position.
-It can be carried out using:
+    title: 'Collision Resolution I: Separate Chaining',
+    content: `1. Mechanism
+Each bucket T[i] holds a pointer to a secondary dynamic container (commonly a singly or doubly linked list) storing all keys that hash to index i.
 
-1. Division Method:
-Compute the index by dividing the key with some value & use the remainder as the index.
-It gives indexes in range 0 to m-1 for hash table of size m.
-Map a key k into one of the m slots by taking the remainder of k divided by m:
+2. Fresh Worked Example
+Table size m = 7, h(k) = k mod 7, Keys = {18, 25, 32, 41, 50, 11}
+• 18 mod 7 = 4 -> T[4]: [18]
+• 25 mod 7 = 4 -> T[4]: [25] -> [18]
+• 32 mod 7 = 4 -> T[4]: [32] -> [25] -> [18]
+• 41 mod 7 = 6 -> T[6]: [41]
+• 50 mod 7 = 1 -> T[1]: [50]
+• 11 mod 7 = 4 -> T[4]: [11] -> [32] -> [25] -> [18]
 
-h(k) = k mod m
+3. Performance Analysis (Simple Uniform Hashing Assumption)
+• Insert (at list head): O(1) worst-case (or O(1 + α) if checking duplicates first).
+• Unsuccessful Search: Θ(1 + α) expected time.
+• Successful Search: Θ(1 + α / 2) = Θ(1 + α) expected time.
+• Worst Case (all keys collide into one bucket): Θ(n).
 
-Example:
-index = key mod table_size
-Consider key = 82 & table size = 10
-index = 82 % 10 = 2
-
-Keys:
-• 79 % 10 = 9 -> Bucket [09]
-• 68 % 10 = 8 -> Bucket [08]
-• 82 % 10 = 2 -> Bucket [02]`,
+4. Trade-offs
+• Strengths: Simple deletion, graceful degradation when α > 1, insensitive to prime vs. composite m.
+• Weaknesses: Extra memory per node for pointers; linked-list traversal causes CPU cache misses compared to contiguous probing.`,
     keyPoints: [
-      'h(k) = k mod m',
-      'm is usually chosen as a prime number not close to power of 2 to reduce collisions',
+      'Expected search time under uniform hashing is Θ(1 + α)',
+      'Supports straightforward deletion without tombstone markers',
+      'Note: Java HashMap converts long chains (>= 8 nodes) into balanced trees for O(log n) worst-case defense',
     ],
   },
   {
     pageNumber: 6,
-    title: 'Multiplication Method & Knuth Constant',
-    content: `Advantage & Disadvantage of Division Method:
-• Advantage: Fast — requires only one arithmetic mod operation.
-• Disadvantage: Certain values of m are not good choices (eg: powers of 2 like 32 or 1024 lead to collisions based on low-order bits).
+    title: 'Collision Resolution II: Open Addressing & Linear Probing',
+    content: `1. Open Addressing Concept
+All records live directly inside the table array T[0..m - 1] with zero external linked-list pointers. When slot h(k) is occupied, the table inspects a deterministic probe sequence h(k, 0), h(k, 1), ..., h(k, m - 1) until an empty slot (insert) or matching key (lookup) is reached.
 
-2. Multiplication Method:
-Steps to be followed:
-1. Choose constant A in range 0 < A < 1.
-2. Multiply key k by A.
-3. Extract fractional part of k*A (gives number between 0 and 1).
-4. Multiply fractional part by m & take floor of the result:
+2. Linear Probing
+  h(k, i) = (h'(k) + i) mod m,   for i = 0, 1, ..., m - 1
 
-h(k) = floor( m * ( (k * A) mod 1 ) )
+Fresh Worked Trace (m = 11, h'(k) = k mod 11):
+Insert Keys = {24, 35, 46, 15, 57}
+• insert(24): 24 mod 11 = 2 -> Slot [2] (1 probe)
+• insert(35): 35 mod 11 = 2 (Occupied) -> Slot [3] (2 probes)
+• insert(46): 46 mod 11 = 2 (Occ), 3 (Occ) -> Slot [4] (3 probes)
+• insert(15): 15 mod 11 = 4 (Occ) -> Slot [5] (2 probes)
+• insert(57): 57 mod 11 = 2 (Occ), 3, 4, 5 (Occ) -> Slot [6] (5 probes)
 
-Knuth recommends:
-A = (sqrt(5) - 1) / 2 ≈ 0.6180339887... (The Golden Ratio inverse!)
-
-Example:
-key k = 1, m = 8 slots, A = 0.61
-k * A = 1 * 0.61 = 0.61
-floor(0.61 * 8) = floor(4.88) = 4 -> Slot 4.`,
+3. Primary Clustering & Tombstone Deletion
+• Primary Clustering: Notice how key 15 (home slot 4) merged into the contiguous block started at slot 2, causing key 57 to traverse 5 slots. Long occupied runs grow disproportionately faster because any key hashing inside the run extends its tail.
+• Deletion Caveat: Marking a deleted slot simply EMPTY breaks lookup chains for later displaced keys! Open addressing therefore marks deleted slots with a special TOMBSTONE sentinel (skipped during search, reusable during insert) or uses backward-shift deletion.`,
     keyPoints: [
-      'h(k) = ⌊ m * (k*A mod 1) ⌋',
-      'Golden ratio multiplier A ≈ 0.618 gives excellent hash dispersion',
+      'Excellent CPU cache locality at low load factors (α <= 0.5)',
+      'Suffers from primary clustering as α approaches 1',
+      'Deletions require TOMBSTONE markers or backward-shifting to preserve probe chains',
     ],
   },
   {
     pageNumber: 7,
-    title: 'Extraction Method & Folding Method',
-    content: `3. Extraction Method:
-Selected digits are extracted from the key & used as address.
-Address = selected digits from key.
-eg: If six digit employee no. is 379245, then first three digits are selected as index i.e. 379.
-Disadvantage:
-May not evenly distribute key values in the hash table.
+    title: 'Quadratic Probing & Secondary Clustering',
+    content: `1. Breaking Primary Clusters
+Quadratic probing spaces successive probes quadratically instead of stepping by +1:
+  h(k, i) = (h'(k) + c1·i + c2·i^2) mod m
+A common simplified form uses c1 = 0, c2 = 1:
+  h(k, i) = (h'(k) + i^2) mod m,   for i = 0, 1, 2, ...
 
-4. Folding Method:
-It involves splitting keys into two or more parts and then combining the parts to form the hash addresses.
-To map key 25936715 to a range between 0 & 9999:
-• Split the number into parts: 2593 and 6715.
-• Add these two to obtain: 2593 + 6715 = 9308 as the hash value.
-- Very useful if we have keys that are very large.
-Advantage: Fast & simple especially with bit patterns.`,
+2. Fresh Worked Trace (m = 11, h'(k) = k mod 11)
+Insert Keys = {15, 26, 37, 48, 59}
+• insert(15): 15 mod 11 = 4 -> Slot [4] (1 probe)
+• insert(26): 26 mod 11 = 4 (Occ) -> (4 + 1^2) mod 11 = 5 -> Slot [5] (2 probes)
+• insert(37): 37 mod 11 = 4 (Occ) -> 5 (Occ) -> (4 + 2^2) mod 11 = 8 -> Slot [8] (3 probes)
+• insert(48): 48 mod 11 = 4 (Occ) -> 5, 8 (Occ) -> (4 + 3^2) mod 11 = 2 -> Slot [2] (4 probes)
+• insert(59): 59 mod 11 = 4 (Occ) -> 5, 8, 2 (Occ) -> (4 + 4^2) mod 11 = 9 -> Slot [9] (5 probes)
+
+3. Guaranteeing Probe Coverage & Secondary Clustering
+• Slot Guarantee Theorem: With h(k, i) = (h'(k) + i^2) mod m, if m is prime and the table is at most half full (α <= 0.5), the first ceil(m / 2) probes are guaranteed distinct, so insertion always finds an empty slot. (With c1 = c2 = 1/2 and m = 2^p, all m slots are visited.)
+• Secondary Clustering: Distinct keys sharing the exact same initial home index h'(k) still follow the identical quadratic probe path.`,
     keyPoints: [
-      'Extraction: Select fixed bit/digit positions',
-      'Folding: Partition key into chunks and sum/XOR them',
+      'Eliminates primary clustering runs caused by +1 linear steps',
+      'Prime m and load factor α <= 0.5 guarantee an open slot is found',
+      'Keys with identical h\'(k) still share the same probe sequence (secondary clustering)',
     ],
   },
   {
     pageNumber: 8,
-    title: 'Mid-Square Method & Universal Hashing',
-    content: `5. Mid-Square Method:
-The key is squared & the middle part of the result taken as the hash value.
-To map key 3121 into hash table of size 1000:
-1. Square key: 3121^2 = 9740641
-2. Extract middle 3 digits: 406 as hash value.
+    title: 'Double Hashing: Key-Dependent Probe Increments',
+    content: `1. Eliminating Both Primary and Secondary Clustering
+Double hashing computes a second independent hash function h2(k) that supplies a key-specific step stride:
+  h(k, i) = (h1(k) + i · h2(k)) mod m,   for i = 0, 1, ..., m - 1
 
-Advantage: Works well if keys do not contain a lot of leading or trailing zeroes.
-Disadvantage: Non-integer keys have to be pre-processed into integers.
+2. Validity Requirements for h2(k)
+To guarantee that the probe sequence visits all m table slots before repeating:
+  1. h2(k) must NEVER evaluate to 0 (otherwise every probe hits h1(k) forever).
+  2. gcd(h2(k), m) must equal 1 (h2(k) and m are relatively prime).
+Standard choices:
+• Choose prime m and set h2(k) = q - (k mod q) for a prime q < m.
+• Or choose m = 2^p and ensure h2(k) always produces an odd integer.
 
-6. Universal Method (Universal Hashing):
-For any hash function, if table size m is much smaller than universe size U, then for any hash function h, there is some large subset of U that has the same hash value.
-So we select a hash function at random from a carefully designed family of hash functions at runtime!`,
+3. Fresh Worked Trace (m = 11, h1(k) = k mod 11, h2(k) = 7 - (k mod 7))
+Insert Keys = {24, 35, 46, 57} (all have h1(k) = 2!)
+• insert(24): h1(24) = 2 -> Slot [2] (1 probe)
+• insert(35): h1(35) = 2 (Occ), h2(35) = 7 - (35 mod 7) = 7 -> (2 + 7) mod 11 = 9 -> Slot [9] (2 probes)
+• insert(46): h1(46) = 2 (Occ), h2(46) = 7 - (46 mod 7) = 3 -> (2 + 3) mod 11 = 5 -> Slot [5] (2 probes)
+• insert(57): h1(57) = 2 (Occ), h2(57) = 7 - (57 mod 7) = 6 -> (2 + 6) mod 11 = 8 -> Slot [8] (2 probes)
+Notice that despite four synonyms sharing home slot 2, each followed a distinct stride!`,
     keyPoints: [
-      'Mid-square: k^2 middle bits capture dispersion from all input digits',
-      'Universal Hashing: Randomized hash family prevents worst-case adversarial collisions',
+      'Generates Θ(m^2) distinct probe sequences instead of Θ(m)',
+      'Requires h2(k) != 0 and gcd(h2(k), m) = 1',
+      'Approximates uniform open-addressing probe bounds: 1 / (1 - α) unsuccessful probes',
     ],
   },
   {
     pageNumber: 9,
-    title: 'Overflow Handling Strategies',
-    content: `Overflow:
-When the load factor (L.F) is greater than or equal to one, it is known as overflow.
+    title: 'Dynamic Resizing (Rehashing) & Amortized Cost',
+    content: `1. Why Fixed Table Sizes Fail in Growing Systems
+As stored items n increase, load factor α = n / m rises:
+• In Open Addressing, expected unsuccessful probes grow as ~1 / (1 - α). At α = 0.5 probes average 2; at α = 0.9 probes jump to 10; at α = 0.99 probes reach 100.
+• Rehashing preserves O(1) latency by allocating a larger array (typically ~2x current capacity, rounded to the next prime if using division hashing) whenever α crosses a threshold (commonly 0.5–0.7 for open addressing, 0.75–1.0 for chaining) and re-inserting all active keys using the new modulus.
 
-Overflow may be handled by:
-1. Search the hash table in some systematic fashion for a bucket that is not full (Open Addressing).
-2. Linear probing.
-3. Quadratic probing.
-4. Random probing.
-5. Eliminate overflows by permitting each bucket to keep a list of all pairs for which it is the home bucket (Separate Chaining).`,
+2. Amortized Analysis (Why O(n) Rehash Still Yields O(1) Per Insert)
+Suppose capacity doubles at powers of 2 (1 -> 2 -> 4 -> 8 -> ... -> n).
+• Each regular insertion takes O(1) work.
+• Rehash events across n insertions copy 1 + 2 + 4 + ... + n/2 < n elements in total.
+• Total work across n insertions is n + (< n) = O(n), so the amortized cost per insertion is O(n) / n = O(1).
+
+3. Practical Caveat: Tail Latency & Incremental Rehashing
+In latency-sensitive systems (such as Redis), pausing for a single O(n) rehash spikes tail latency. Production engines use *incremental rehashing*: maintaining both old and new tables temporarily and migrating a small batch of buckets on each subsequent read/write.`,
     keyPoints: [
-      'Open Addressing: Finds next available slot in table',
-      'Chaining: Stores synonyms in external linked list',
+      'Geometric growth (2x) keeps amortized insertion cost at O(1)',
+      'Rehashing also purges accumulated TOMBSTONE slots in open addressing',
+      'Incremental rehashing eliminates stop-the-world latency spikes in production servers',
     ],
   },
   {
     pageNumber: 10,
-    title: 'Perfect Hash Function & Load Density (α)',
-    content: `Perfect Hash Function:
-Perfect hash function for a set S is a hash function that maps distinct elements in S to a set of integers, with no collisions.
-In mathematical terms, it is an injective function.
-Perfect hash functions may be used to implement a lookup table with constant worst-case access time O(1).
+    title: 'Extendible Hashing for Disk-Backed Storage',
+    content: `1. Problem with Static Hashing on Disk
+Rehashing a multi-gigabyte database table requires rewriting every disk page at once. Extendible Hashing (Fagin, Nievergelt, Pippenger, & Strong, 1979) avoids full-table rehashes by introducing an in-memory directory of pointers indexed by a prefix (or suffix) of key hash bits.
 
-Load Density:
-The loading density or loading factor of a hash table is:
-α = n / (s * b)
-Where:
-• s = no. of slots per bucket
-• b = no. of buckets
-• n = no. of stored records
+2. Structural Components
+• Global Depth (D): Number of hash bits used to index the directory (directory contains 2^D entries).
+• Local Depth (d_i <= D): Number of hash bits shared by all keys stored in bucket i. Multiple directory slots share one bucket whenever d_i < D.
 
-Full Table:
-A table in which all locations are filled with values and no location is remained empty is known as Full Table.`,
+3. Fresh Worked Trace (Bucket Capacity = 2, using Least Significant Bits)
+Start: D = 1 -> Dir [0] -> B0 (d=1), Dir [1] -> B1 (d=1)
+Keys (4-bit binary): 5 (0101), 13 (1101), 9 (1001), 2 (0010), 10 (1010)
+• Insert 5 (..1) -> B1 = {5}; Insert 13 (..1) -> B1 = {5, 13} (full).
+• Insert 9 (..01) -> B1 overflows! Since d(B1) == D == 1, double directory to D = 2 (entries 00, 01, 10, 11), split B1 into two buckets with d = 2:
+  - [01] -> {5, 13, 9}? All end in 01! Still overflows -> double to D = 3 (3 LSBs):
+    - [101] -> {5, 13} (d=3)
+    - [001] -> {9} (d=3)
+  - Meanwhile untouched even buckets [000, 010, 100, 110] still share B0 (d=1) without ever touching disk!
+• Insert 2 (010) and 10 (010) -> B0 = {2, 10} (no extra split needed).
+
+4. Key Benefit
+Lookups require at most 2 disk I/Os (1 if directory is cached in RAM), and overflow splits affect only ONE bucket instead of the entire file.`,
     keyPoints: [
-      'Injective mapping ensures zero collisions',
-      'Load density α = n / (s*b)',
+      'Global Depth D sizes the directory (2^D pointers); Local Depth d <= D tracks each bucket',
+      'Bucket overflow splits only the affected bucket; directory doubles only when d == D',
+      'Guarantees O(1) disk reads per lookup without full-file rehashing',
     ],
   },
   {
     pageNumber: 11,
-    title: 'Rehashing & Dynamic Hashing Intro',
-    content: `Rehashing:
-The most common rehashing technique is to construct a new table of approximately double size of the original hash table.
-Rehashing is a costly operation and it happens frequently when the hash table is small & there are lot of insertions.
-The time required for rehashing is O(n) since N elements need to be rehashed from the original hash table into the new one.
+    title: 'Skip Lists: Randomized Multi-Level Search Structures',
+    content: `1. Design Intuition (William Pugh, 1990)
+Hash tables offer O(1) point lookups but cannot efficiently answer ordered range queries (e.g., "find all scores between 75 and 90"). Balanced binary search trees (AVL, Red-Black) support ordered queries in O(log n) time but require complex tree rotations and coarse locking under concurrency.
+A Skip List achieves O(log n) expected search, insert, and delete on sorted data by layering probabilistic "express lanes" atop a standard sorted linked list.
 
-When to Rehash:
-1. Rehash when table is half full (λ > 0.5 or 0.75).
-2. Rehash as soon as insertion fails.
-3. Rehash beyond a certain load factor threshold.
+2. Probabilistic Level Promotion
+• Level 0 contains every element in sorted order.
+• When inserting a new key, it always enters Level 0, and repeatedly flips a fair coin (probability p = 1/2): on heads, the node is promoted to the next level up (capped at maxLevel).
+• Consequently, roughly n/2 nodes appear at Level 1, n/4 at Level 2, and O(1) nodes at Level log2(n).
 
-Advantages of Rehashing:
-1. No need to consider the table size while inserting data.
-2. Hash tables cannot be made arbitrarily large to start with in complex programs.
-3. Rehashing can be used for other data structures as well.
+3. Search Mechanics
+Start at the highest express level on the header sentinel:
+  1. Advance forward while the next node's key is strictly less than target.
+  2. Drop down one level when advancing would overshoot target (or hit NULL).
+  3. Repeat until Level 0 determines whether target is present.
 
-Extendable Hashing:
-Dynamic hashing method where bulky disk accesses are reduced.`,
+4. Complexity & Production Systems
+• Expected Search / Insert / Delete: O(log n) | Expected Space: O(n) (average 2 pointers/node for p = 1/2).
+• Real-World Use: Redis Sorted Sets (ZSET), LevelDB/RocksDB MemTables, and Java ConcurrentSkipListMap (favored because local pointer updates enable lock-free concurrency).`,
     keyPoints: [
-      'Rehash creates ~2x table and re-maps all keys: O(n) cost',
-      'Amortized cost per insertion remains O(1)',
+      'Combines sorted range-query support with simpler concurrency than balanced trees',
+      'Coin-flip level promotion (p = 1/2) gives O(log n) expected search height',
+      'Powers Redis ZSETs, RocksDB/LevelDB MemTables, and concurrent sorted maps',
     ],
+    diagramText: `L2: HEAD ────────────────────> [30] ────────────────────> NULL\nL1: HEAD ─────────> [15] ────> [30] ─────────> [48] ────> NULL\nL0: HEAD -> [8] --> [15] -> [22] -> [30] -> [41] -> [48] -> NULL`,
   },
   {
     pageNumber: 12,
-    title: 'Extendable Hashing: Global & Local Depth',
-    content: `Extendable Hashing:
-Extendable hashing reduces disk accesses while retrieving data. It handles large amount of data dynamically.
+    title: 'Hashing Strategy Matrix & Academic References',
+    content: `1. Selecting the Right Indexing Structure
 
-Global Depth:
-It is associated with the directories. They denote the number of bits which are used by the hash function to categorize the keys.
-Global Depth = Number of bits in directory.
+| Technique | Lookup (Avg) | Lookup (Worst) | Ordered Range Scan? | Primary Strength / Watchout |
+| :--- | :--- | :--- | :--- | :--- |
+| Separate Chaining | Θ(1 + α) | Θ(n) | No | Simple deletes, tolerates α > 1 |
+| Linear Probing | O(1) (α < 0.7) | Θ(n) | No | Best cache locality; primary clustering |
+| Quadratic Probing | O(1) (α <= 0.5) | Θ(n) | No | Avoids primary clustering; needs prime m |
+| Double Hashing | O(1) (α < 0.8) | Θ(n) | No | Minimal clustering; extra hash calc |
+| Extendible Hashing | 1–2 Disk I/Os | 2 Disk I/Os | No | Disk-friendly; no global rehash pauses |
+| Skip List | O(log n) | O(n) (negligible) | Yes | Lock-free concurrency & range queries |
 
-Local Depth:
-Local Depth is associated with the buckets. Local depth in accordance with the global depth is used to decide the action to be performed in case an overflow occurs.
-Local Depth is always less than or equal to the Global Depth.
-
-Bucket Splitting:
-When the number of elements in a bucket exceeds a particular size, then the bucket is split into two parts.
-
-Directory Expansion:
-Directory expansion takes place when a bucket overflows and its Local Depth equals Global Depth.`,
+2. Academic & Primary Literature References
+1. T. H. Cormen, C. E. Leiserson, R. L. Rivest, and C. Stein, *Introduction to Algorithms*, 4th ed., MIT Press, 2022 (Chapter 11: Hash Tables).
+2. D. E. Knuth, *The Art of Computer Programming, Vol. 3: Sorting and Searching*, 2nd ed., Addison-Wesley, 1998 (Section 6.4: Hashing).
+3. J. L. Carter and M. N. Wegman, "Universal Classes of Hash Functions," *Journal of Computer and System Sciences*, vol. 18, no. 2, pp. 143–154, 1979.
+4. R. Fagin, J. Nievergelt, N. Pippenger, and H. R. Strong, "Extendible Hashing — A Fast Access Method for Dynamic Files," *ACM Transactions on Database Systems*, vol. 4, no. 3, pp. 315–344, 1979.
+5. W. Pugh, "Skip Lists: A Probabilistic Alternative to Balanced Trees," *Communications of the ACM*, vol. 33, no. 6, pp. 668–676, 1990.`,
     keyPoints: [
-      'Global Depth (D): Directory indexing bit length',
-      'Local Depth (d): Bucket indexing bit length (d <= D)',
-      'Split when bucket fills; double directory when d == D',
-    ],
-  },
-  {
-    pageNumber: 13,
-    title: 'Extendable Hashing Step-by-Step Example',
-    content: `Extendable Hashing Steps:
-1. Analyze the data elements (type). Convert data type to binary format.
-2. Check Global depth of the directory.
-3. Identify directory & navigation pointer.
-4. Insertion & overflow check.
-5. Tackling overflow condition during data insertion.
-6. If required, do rehashing of split bucket elements.
-
-Example:
-Elements: 16, 4, 6, 22, 24, 10, 31, 7, 9, 20, 26
-Bucket Size: 3 | Hash Function: Returns x LSBs
-
-Decimal to Binary:
-• 16: 10000    • 10: 01010
-• 4:  00100    • 31: 11111
-• 6:  00110    • 7:  00111
-• 22: 10110    • 9:  01001
-• 24: 11000    • 20: 10100`,
-    keyPoints: [
-      'LSB bits direct record to target bucket pointer',
-      'Overflow triggers local split or global directory doubling',
-    ],
-  },
-  {
-    pageNumber: 14,
-    title: 'Directory Tree & Issues in Hashing',
-    content: `Directory Pointer Mapping:
-Directory (Global Depth = 3):
-[000] ──> Bucket [16, 24] (Local Depth = 3)
-[001] ──> Bucket [9] (Local Depth = 3)
-[010] ──> Bucket [10] (Local Depth = 3)
-[011] ──> Bucket [4, 20] (Local Depth = 3)
-[100] ──> Bucket [6, 22] (Local Depth = 3)
-[111] ──> Bucket [31, 7] (Local Depth = 3)
-
-Issues in Hashing:
-Hash tables are extremely useful data structures as lookups take expected O(1) time on average.
-Several data structure & algorithms problems can be very efficiently solved using hashing which otherwise have high time complexity.`,
-    keyPoints: [
-      'Directory pointers multiplex to shared buckets when local depth < global depth',
-      'Constant disk I/O guarantee for database indexing',
-    ],
-  },
-  {
-    pageNumber: 15,
-    title: 'Top Classic Problems Solved Using Hashing',
-    content: `Problems that can be Solved using Hashing:
-1. Find pair with given Sum in the array (Two Sum in O(n)).
-2. Shuffle a given array of elements.
-3. Find majority element in an array (Boyer-Moore voting / Hash frequency).
-4. Find sub-array with 0 sum (Prefix sum hashing).
-5. Find maximum length sub-array having given sum.
-6. Find maximum length sub-array having equal number of 0s & 1s.
-7. Find a duplicate element in a limited array range.
-8. Find largest sub-array formed by consecutive integers.
-9. Find Triplet with given sum in an array.
-10. Custom sort / sort elements by their frequency & index.`,
-    keyPoints: [
-      'Reduces brute-force O(n^2) and O(n^3) search to linear O(n)',
-      'Essential for coding interviews and high-throughput systems',
-    ],
-  },
-  {
-    pageNumber: 16,
-    title: 'Collision Mechanics & Synonym Sets',
-    content: `Collision:
-When two different keys produce the same address, there is a collision. The keys involved are called synonyms.
-It is extremely difficult to avoid collision with a hashing function.
-It is best to find ways to deal with them:
-• Spread out the records.
-• Use extra memory.
-• Put more than one record at a single address.
-
-Example of Collision:
-Hash table size: 11 | Hash function: key mod 11
-Keys: [ 23, 18, 29, 28, 39, 13, 16, 42, 17 ]
-Positions:
-• 23 % 11 = 1
-• 18 % 11 = 7
-• 29 % 11 = 7  <-- Collision with 18!
-• 28 % 11 = 6
-• 39 % 11 = 6  <-- Collision with 28!
-• 17 % 11 = 6  <-- Triple collision at slot 6!
-
-Collision occurs when h(k1) == h(k2).`,
-    keyPoints: [
-      'Pigeonhole principle guarantees collisions when n > m',
-      'Resolution techniques handle collisions deterministically',
-    ],
-  },
-  {
-    pageNumber: 17,
-    title: 'Strategies: Chaining vs Open Addressing',
-    content: `Strategies used for Collision Resolution:
-
-1. Chaining (Open Hashing / Separate Chaining):
-Store colliding keys in a linked list at the same hash table index.
-In this method, a separate list of all elements that map to the same value (hash value) is maintained.
-• If memory space is very less, this method is advantageous.
-• Additional space is required to store addresses of head arrays and pointers.
-
-Advantages:
-- Collision resolution is simple.
-- No problem of load factor > 1 (can hold more number of elements than table size).
-- Table size need not be a prime number.`,
-    keyPoints: [
-      'Separate Chaining keeps linked list per slot',
-      'Table can store > m elements gracefully',
-    ],
-  },
-  {
-    pageNumber: 18,
-    title: 'Disadvantages of Chaining & Open Addressing Intro',
-    content: `Disadvantages of Chaining:
-1. Linked list could get long. Longer linked lists could negatively impact performance (degrades to O(n)).
-2. More memory utilization because of pointers.
-
-Example of Chaining:
-Map numbers: [ 5, 18, 55, 78, 35, 6 ], Table size = 10
-• Slot 5: [5] -> [55] -> [35] -> NULL
-• Slot 6: [6] -> NULL
-• Slot 8: [18] -> [78] -> NULL
-
-Open Addressing / Closed Hashing:
-Open addressing / probing is carried out for insertion into fixed size hash tables.
-If the index given by the hash function is occupied, then there is need to find another bucket for the element to be stored. Then increment the table position by some probe sequence.`,
-    keyPoints: [
-      'Pointers consume memory overhead in chaining',
-      'Open addressing stores all elements directly in the table array',
-    ],
-  },
-  {
-    pageNumber: 19,
-    title: 'Open Addressing: Linear Probing Method',
-    content: `Open Addressing Techniques:
-1. Linear Probing:
-It generates a probe sequence of slots in the hash table & we need to choose the proper slot for key 'x'.
-Suppose that a key hashes into a position that has been already occupied. The simplest strategy is to look for the next available position to place the item.
-Table remains a simple array of size m.
-
-On insert(x):
-First compute h(x) = x mod m
-If collision occurs, find another location by sequentially searching for the next available slot:
-Go to (h(x) + 1) mod m, (h(x) + 2) mod m, etc.
-
-Example:
-Insert keys into table of size m = 7:
-h(x) = x mod 7
-Keys: { 76, 93, 40, 47, 10, 55 }`,
-    keyPoints: [
-      'Probe function: p(i) = i',
-      'h_i(x) = (h(x) + i) mod m',
-      'Simple but causes Primary Clustering',
-    ],
-  },
-  {
-    pageNumber: 20,
-    title: 'Linear Probing Insertion Table Trace',
-    content: `Step-by-Step Insertion Tracing (m = 7):
-• insert(76): 76 % 7 = 6 -> Slot [6] (1 probe)
-• insert(93): 93 % 7 = 2 -> Slot [2] (1 probe)
-• insert(40): 40 % 7 = 5 -> Slot [5] (1 probe)
-• insert(47): 47 % 7 = 5 (Occupied!) -> Probe 6 (Occupied!) -> Slot [0] (3 probes)
-• insert(10): 10 % 7 = 3 -> Slot [3] (1 probe)
-• insert(55): 55 % 7 = 6 (Occupied!) -> Probe 0 (Occupied!) -> Slot [1] (3 probes)
-
-Linear Probing with Chaining (Without Replacement):
-Extra field (chain pointer) is added to maintain indexes of synonyms.
-Keys: { 0, 1, 4, 71, 64, 89, 11, 88 }, m = 10
-If collision occurs, link synonym index via chain field.`,
-    keyPoints: [
-      'Shows probe count per key insertion',
-      'Chain field maintains linked synonym pointers inside array',
-    ],
-  },
-  {
-    pageNumber: 21,
-    title: 'Linear Probing: With vs Without Replacement',
-    content: `Linear Probing with Chaining (With Replacement):
-Problem of misplaced starting location of the chain is handled!
-If a new key hashes to its home bucket which is currently occupied by a colliding key from another bucket, the intruder is evicted & replaced!
-
-Comparison:
-Without Replacement:
-- Intruders remain in place; chain pointer points to displaced synonym.
-With Replacement:
-- Home key always gets its natural slot; intruders re-located to next free slot.
-- Shorter search chain length on average!`,
-    keyPoints: [
-      'With Replacement evicts non-home intruders to preserve direct hash lookups',
-      'Lowers average lookup probes compared to without-replacement',
-    ],
-  },
-  {
-    pageNumber: 22,
-    title: 'Quadratic Probing Technique',
-    content: `2. Quadratic Probing:
-One way to reduce primary clustering is to use quadratic probing to solve collision.
-We start from original hash location i. If collision occurs, search for i + 1^2, i + 2^2, i + 3^2, ...
-
-Hash Function:
-h_i(x) = ( h(x) + i^2 ) mod m
-Where i = 0, 1, 2, 3, ...
-
-Example:
-Table size m = 7, h(x) = x mod 7
-Keys: { 76, 40, 48, 5, 55 }
-• insert(76): 76 % 7 = 6 -> Slot [6]
-• insert(40): 40 % 7 = 5 -> Slot [5]
-• insert(48): 48 % 7 = 6 (Collision!) -> (6 + 1^2) % 7 = 0 -> Slot [0] (2 probes)
-• insert(5):  5 % 7 = 5 (Collision!) -> (5 + 1^2) % 7 = 6 (Collision!) -> (5 + 2^2) % 7 = 2 -> Slot [2] (3 probes)
-
-Advantage: Resolves primary clustering!
-Disadvantage: Secondary clustering can still occur; no guarantee of finding slot if table is not prime and > half full.`,
-    keyPoints: [
-      'Probe function: p(i) = i^2',
-      'Eliminates primary clustering runs',
-    ],
-  },
-  {
-    pageNumber: 23,
-    title: 'Double Hashing Technique',
-    content: `3. Double Hashing:
-It reduces the clustering in a better way.
-• Use primary hash function h1(k) to determine the first slot.
-• Use a second hash function h2(k) to determine the increment for the probe sequence.
-
-h(k, i) = ( h1(k) + i * h2(k) ) mod m, for i = 0, 1, 2, ...
-
-Initial probe: h1(k)
-Second probe is offset by h2(k) mod m, so on.
-Advantage: Avoids both primary and secondary clustering!
-
-Example:
-m = 7, h1(x) = x mod 7, h2(x) = 5 - (x mod 5)
-Keys: { 76, 40, 48, 5, 55 }
-• insert(76): h1 = 6 -> Slot [6]
-• insert(48): h1 = 6 (Col!), h2 = 5 - (48%5) = 2 -> (6 + 1*2)%7 = 1 -> Slot [1] (2 probes)`,
-    keyPoints: [
-      'h(k, i) = (h1(k) + i * h2(k)) mod m',
-      'h2(k) must never evaluate to 0 and must be relatively prime to m',
-      'Gold standard in open addressing',
-    ],
-  },
-  {
-    pageNumber: 24,
-    title: 'Skip List: Probabilistic Data Structure',
-    content: `Skip List:
-A skiplist is a probabilistic data structure and an extended version of the linked list.
-• The skip-list is used to store a sorted list of elements or data with a linked list and is very useful for concurrently accessing elements.
-• In single step, it skips elements of the entire list, hence referred as skip list.
-• It allows the user to search, remove and insert the element very quickly.
-
-Operations:
-1. Insertion Operation: Used to add a new node with randomly chosen height.
-2. Deletion Operation: Used to delete a node in a specific situation.
-3. Search Operation: Used to search a particular node in a skip list.`,
-    keyPoints: [
-      'Multi-level express pointers skip elements in O(log n) time',
-      'Simpler alternative to balanced BSTs (AVL, Red-Black)',
-    ],
-  },
-  {
-    pageNumber: 25,
-    title: 'Skip List Complexity & Applications',
-    content: `Skip List Performance & Applications:
-
-Average case time complexity of all operations is O(log n):
-• Search: O(log n)
-• Insert: O(log n)
-• Delete: O(log n)
-Worst Case: O(n) (rare degenerate coin-flip sequence)
-
-Applications of the Skip List:
-1. It is used in distributed applications.
-2. In distributed systems, the nodes of skip list represent the computer systems and pointers represent network connections.
-3. Used in in-memory key-value databases like Redis (Sorted Sets / ZSET).
-4. Used in LSM-tree MemTables (LevelDB, RocksDB) for concurrent lock-free inserts.`,
-    keyPoints: [
-      'Average Complexity: O(log n) for Search, Insert, Delete',
-      'Widely used in Redis Sorted Sets and LevelDB MemTables',
+      'Use hash tables for O(1) point lookups; use Skip Lists or B+ Trees for range scans',
+      'Always monitor load factor and apply universal/salted hashing on untrusted inputs',
+      'Primary peer-reviewed papers are cited above for formal proofs and deeper study',
     ],
   },
 ];

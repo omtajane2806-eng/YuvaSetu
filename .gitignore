@@ -23,3 +23,7 @@ data/uploads/notes/*
 data/uploads/videos/*
 !data/uploads/videos/dsa_hashing_collision_handling.mp4
 
+# Secure internal backups (never publicly served or committed)
+.internal_backups/
+
+

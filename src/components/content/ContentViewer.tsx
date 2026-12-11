@@ -1017,7 +1017,9 @@ const EducationalVideoSection: React.FC<EducationalVideoSectionProps> = ({ conte
                 </svg>
                 <span>YouTube Embed</span>
               </span>
-              <span className="text-slate-400">Official YouTube Embedded Player • 16:9 Responsive</span>
+              <span className="text-slate-400">
+                Original Creator: <strong className="text-slate-200">{content.creator.name}</strong> • Curated External YouTube Embed (All rights belong to the original creator)
+              </span>
             </>
           ) : (
             <>

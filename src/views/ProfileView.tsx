@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { User } from '../types/user';
 import { YuvaSetuLogo } from '../components/YuvaSetuLogo';
-import { AVAILABLE_SUBJECTS } from '../services/authService';
+import { AVAILABLE_SUBJECTS, authService } from '../services/authService';
 import { UserInitialsBadge } from '../components/UserInitialsBadge';
 import { AdminProfilePhotoSection } from '../components/admin/AdminProfilePhotoSection';
 import {
@@ -59,7 +59,8 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       ...user,
       ...editFormData,
     };
-    onUpdateUser(updated);
+    const saved = authService.updateProfile(user.id, updated);
+    onUpdateUser(saved);
     setIsEditing(false);
   };
 

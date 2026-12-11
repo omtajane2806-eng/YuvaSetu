@@ -21,6 +21,7 @@ import {
 } from './authMiddleware.ts';
 import { runStudentNoteAIPipeline } from './aiPipelineService.ts';
 import { storageService } from './storageService.ts';
+import { validateGenuineGoogleMeetUrl, isSessionConferenceHealthy } from './googleMeetUtils.ts';
 import {
   DEFAULT_PUBLISHING_THRESHOLDS,
   PublishingThresholds,
@@ -700,6 +701,9 @@ apiRouter.post('/auth/firebase-google', async (req: Request, res: Response) => {
         year: user.year,
         subjects: JSON.parse(user.subjects || '[]'),
         status: user.status,
+        profileImage: user.avatar_url || undefined,
+        avatarUrl: user.avatar_url || undefined,
+        avatar_url: user.avatar_url || undefined,
         createdAt: user.created_at,
         updatedAt: user.updated_at,
         lastLoginAt: now,
@@ -839,6 +843,9 @@ apiRouter.post('/auth/firebase-apple', async (req: Request, res: Response) => {
         year: user.year,
         subjects: JSON.parse(user.subjects || '[]'),
         status: user.status,
+        profileImage: user.avatar_url || undefined,
+        avatarUrl: user.avatar_url || undefined,
+        avatar_url: user.avatar_url || undefined,
         createdAt: user.created_at,
         updatedAt: user.updated_at,
         lastLoginAt: now,
@@ -1518,9 +1525,24 @@ apiRouter.post(
         adminUser.id
       );
 
-      // 5. Persist reference in SQLite database immediately
+      // 5. Persist reference (and binary backup when using local_disk) in SQLite database immediately
       const db = await getDatabase();
       const now = new Date().toISOString();
+      if (stored.storageProvider === 'local_disk') {
+        execute(
+          db,
+          `INSERT OR REPLACE INTO user_avatars (filename, user_id, mime_type, data_base64, created_at)
+           VALUES (?, ?, ?, ?, ?)`,
+          [stored.filename, adminUser.id, verifiedMime, imageBuffer.toString('base64'), now]
+        );
+        execute(
+          db,
+          `DELETE FROM user_avatars WHERE user_id = ? AND filename != ?`,
+          [adminUser.id, stored.filename]
+        );
+      } else {
+        execute(db, `DELETE FROM user_avatars WHERE user_id = ?`, [adminUser.id]);
+      }
       execute(db, `UPDATE users SET avatar_url = ?, updated_at = ? WHERE id = ?`, [stored.url, now, adminUser.id]);
       saveDatabase();
 
@@ -1603,8 +1625,9 @@ apiRouter.delete('/admin/profile-photo', async (req: Request, res: Response) => 
       await storageService.deleteAvatar(adminUser.avatar_url);
     }
 
-    // 2. Set avatar_url to NULL in SQLite database
+    // 2. Remove any SQLite binary backup and set avatar_url to NULL in SQLite database
     const now = new Date().toISOString();
+    execute(db, `DELETE FROM user_avatars WHERE user_id = ?`, [adminUser.id]);
     execute(db, `UPDATE users SET avatar_url = NULL, updated_at = ? WHERE id = ?`, [now, adminUser.id]);
     saveDatabase();
 
@@ -1672,8 +1695,8 @@ apiRouter.get('/admin/profile-photo', async (req: Request, res: Response) => {
   }
 });
 
-// Serve Local Avatar Media Files
-apiRouter.get('/media/avatars/:filename', (req: Request, res: Response) => {
+// Serve Local Avatar Media Files (with SQLite durable binary fallback)
+apiRouter.get('/media/avatars/:filename', async (req: Request, res: Response) => {
   try {
     const rawFilename = req.params.filename;
     if (rawFilename.includes('..') || rawFilename.includes('/') || rawFilename.includes('\\')) {
@@ -1685,11 +1708,6 @@ apiRouter.get('/media/avatars/:filename', (req: Request, res: Response) => {
       return res.status(400).json({ error: 'Invalid filename.' });
     }
 
-    const filePath = path.join(AVATARS_UPLOADS_DIR, safeFilename);
-    if (!fs.existsSync(filePath)) {
-      return res.status(404).json({ error: 'Avatar image not found.', filename: safeFilename });
-    }
-
     const ext = path.extname(safeFilename).toLowerCase();
     const contentTypeMap: Record<string, string> = {
       '.jpg': 'image/jpeg',
@@ -1697,13 +1715,38 @@ apiRouter.get('/media/avatars/:filename', (req: Request, res: Response) => {
       '.png': 'image/png',
       '.webp': 'image/webp',
     };
-    const contentType = contentTypeMap[ext] || 'image/jpeg';
+    const defaultContentType = contentTypeMap[ext] || 'image/jpeg';
 
-    res.setHeader('Content-Type', contentType);
-    res.setHeader('Cache-Control', 'public, max-age=86400, stale-while-revalidate=604800');
-    res.setHeader('X-Content-Type-Options', 'nosniff');
+    const filePath = path.join(AVATARS_UPLOADS_DIR, safeFilename);
+    if (fs.existsSync(filePath)) {
+      res.setHeader('Content-Type', defaultContentType);
+      res.setHeader('Cache-Control', 'public, max-age=86400, stale-while-revalidate=604800');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      return res.sendFile(filePath);
+    }
 
-    return res.sendFile(filePath);
+    // Fallback: restore from SQLite user_avatars table if local uploads directory was cleared
+    const db = await getDatabase();
+    const backup = queryOne<{ mime_type: string; data_base64: string }>(
+      db,
+      `SELECT mime_type, data_base64 FROM user_avatars WHERE filename = ?`,
+      [safeFilename]
+    );
+
+    if (backup && backup.data_base64) {
+      const buffer = Buffer.from(backup.data_base64, 'base64');
+      try {
+        await fs.promises.writeFile(filePath, buffer);
+      } catch {
+        // Serve directly from memory even if disk write fails
+      }
+      res.setHeader('Content-Type', backup.mime_type || defaultContentType);
+      res.setHeader('Cache-Control', 'public, max-age=86400, stale-while-revalidate=604800');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      return res.status(200).send(buffer);
+    }
+
+    return res.status(404).json({ error: 'Avatar image not found.', filename: safeFilename });
   } catch (err: any) {
     return res.status(500).json({ error: 'Failed to read avatar file.', message: err?.message });
   }
@@ -2402,23 +2445,347 @@ apiRouter.post('/materials/:id/save', async (req: Request, res: Response) => {
 });
 
 // ============================================================================
-// 3. LIVE SESSIONS & REAL PARTICIPATION
+// 3. LIVE SESSIONS & REAL PARTICIPATION (OFFICIAL GOOGLE CALENDAR / MEET API)
 // ============================================================================
+
+// In-flight idempotency coalescer so concurrent duplicate clicks never create 2 Calendar events
+const inFlightMeetCreations = new Map<string, Promise<any>>();
+
+function readFirebaseOAuthConfig(): {
+  configured: boolean;
+  projectId: string | null;
+  oAuthClientIdConfigured: boolean;
+} {
+  try {
+    const cfgPath = path.join(process.cwd(), 'firebase-applet-config.json');
+    if (fs.existsSync(cfgPath)) {
+      const raw = JSON.parse(fs.readFileSync(cfgPath, 'utf-8'));
+      const hasApiKey = Boolean(raw?.apiKey || process.env.VITE_FIREBASE_API_KEY);
+      const hasOAuthClient = Boolean(raw?.oAuthClientId);
+      return {
+        configured: hasApiKey && hasOAuthClient,
+        projectId: raw?.projectId || null,
+        oAuthClientIdConfigured: hasOAuthClient,
+      };
+    }
+  } catch (err) {
+    console.warn('Could not read firebase-applet-config.json:', err);
+  }
+  return {
+    configured: Boolean(process.env.VITE_FIREBASE_API_KEY),
+    projectId: process.env.VITE_FIREBASE_PROJECT_ID || null,
+    oAuthClientIdConfigured: false,
+  };
+}
+
+function serializeLiveSession(s: any, isAuthenticated: boolean) {
+  const validation = validateGenuineGoogleMeetUrl(s.meeting_url);
+  const healthy = isSessionConferenceHealthy(s);
+  const conferenceStatus =
+    s.conference_status ||
+    (healthy ? (s.google_event_id ? 'CREATED' : 'MANUAL_VERIFIED') : 'NEEDS_REPAIR');
+
+  return {
+    id: s.id,
+    title: s.title,
+    subject: s.subject,
+    topic: s.topic || s.subject,
+    description: s.description || '',
+    scheduledStart: s.scheduled_start,
+    scheduledEnd: s.scheduled_end,
+    duration: s.duration || '60 mins',
+    platform: s.platform || 'Google Meet',
+    // Never expose private meeting URLs, passwords, or Google event metadata to unauthenticated callers
+    meetingUrl: isAuthenticated ? (healthy ? validation.normalizedUrl : s.meeting_url || '') : '',
+    googleEventId: isAuthenticated ? s.google_event_id || undefined : undefined,
+    hostGoogleAccount: isAuthenticated ? s.host_google_account || undefined : undefined,
+    conferenceStatus,
+    hasValidMeetUrl: healthy,
+    needsRepair: !healthy,
+    createdBy: s.created_by,
+    instructorName: s.instructor_name,
+    instructorCollege: s.instructor_college,
+    hostEmail: s.host_email || '',
+    audience: s.audience || 'All YuvaSetu Students',
+    meetingPassword: isAuthenticated ? s.meeting_password || '' : '',
+    status: s.status,
+    participantCount: s.participant_count ?? 0,
+    createdAt: s.created_at,
+    updatedAt: s.updated_at,
+  };
+}
+
+interface GoogleMeetCreationResult {
+  googleEventId: string;
+  meetUrl: string;
+  hostGoogleAccount: string;
+  conferenceStatus: 'CREATED';
+}
+
+async function createRealGoogleMeetConference(params: {
+  token: string;
+  title: string;
+  subject: string;
+  topic: string;
+  description: string;
+  hostName: string;
+  hostEmail: string;
+  audience: string;
+  startIso: string;
+  endIso: string;
+}): Promise<GoogleMeetCreationResult> {
+  const requestId = `yuvasetu-${crypto.randomUUID()}`;
+  const eventPayload = {
+    summary: `YuvaSetu: ${params.title.trim()}`,
+    description: `${params.description || ''}\n\nSubject: ${params.subject}\nTopic: ${params.topic || params.subject}\nHost: ${params.hostName} (${params.hostEmail})\nAudience: ${params.audience}\nPlatform: YuvaSetu EdTech`.trim(),
+    start: {
+      dateTime: params.startIso,
+    },
+    end: {
+      dateTime: params.endIso,
+    },
+    conferenceData: {
+      createRequest: {
+        requestId,
+        conferenceSolutionKey: {
+          type: 'hangoutsMeet',
+        },
+      },
+    },
+    reminders: {
+      useDefault: true,
+    },
+  };
+
+  console.log(`[Google Meet Integration] Calling Google Calendar API for "${params.title.trim()}" (requestId=${requestId})`);
+
+  let gcalResp: globalThis.Response;
+  try {
+    gcalResp = await fetch(
+      'https://www.googleapis.com/calendar/v3/calendars/primary/events?conferenceDataVersion=1',
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${params.token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(eventPayload),
+      }
+    );
+  } catch (netErr: any) {
+    const err: any = new Error('Unable to reach Google Calendar API. Please check server network connectivity.');
+    err.httpStatus = 502;
+    err.code = 'GOOGLE_API_UNREACHABLE';
+    err.details = netErr?.message;
+    throw err;
+  }
+
+  let gcalData: any = null;
+  try {
+    gcalData = await gcalResp.json();
+  } catch {
+    gcalData = null;
+  }
+
+  if (!gcalResp.ok) {
+    const errDetail = gcalData?.error?.message || `Google Calendar API returned HTTP ${gcalResp.status}.`;
+    const errCode = gcalData?.error?.code || gcalResp.status;
+    console.error('[Google Meet Integration] Calendar API error:', { status: gcalResp.status, errCode, errDetail });
+
+    if (errCode === 401) {
+      const err: any = new Error(
+        'Google authorization expired or invalid. Please re-authorize your Google account to create a Google Meet conference.'
+      );
+      err.httpStatus = 401;
+      err.code = 'GOOGLE_TOKEN_EXPIRED';
+      err.details = errDetail;
+      throw err;
+    }
+    if (errCode === 403) {
+      const err: any = new Error(
+        'Insufficient Google Calendar permissions. Please grant the Google Calendar events permission when signing in with Google.'
+      );
+      err.httpStatus = 403;
+      err.code = 'GOOGLE_SCOPE_MISSING';
+      err.details = errDetail;
+      throw err;
+    }
+    const err: any = new Error(`Google Calendar API error: ${errDetail}`);
+    err.httpStatus = gcalResp.status >= 400 && gcalResp.status < 600 ? gcalResp.status : 502;
+    err.code = 'GOOGLE_API_ERROR';
+    err.details = gcalData?.error;
+    throw err;
+  }
+
+  const googleEventId = gcalData?.id;
+  if (!googleEventId) {
+    const err: any = new Error('Google Calendar API did not return a Calendar Event ID.');
+    err.httpStatus = 502;
+    err.code = 'GOOGLE_EVENT_MISSING';
+    throw err;
+  }
+
+  const extractMeetUrl = (data: any): string => {
+    if (data?.conferenceData && Array.isArray(data.conferenceData.entryPoints)) {
+      const videoEntry = data.conferenceData.entryPoints.find(
+        (e: any) => e.entryPointType === 'video' && typeof e.uri === 'string'
+      );
+      if (videoEntry?.uri) return videoEntry.uri.trim();
+    }
+    if (typeof data?.hangoutLink === 'string' && data.hangoutLink.trim()) {
+      return data.hangoutLink.trim();
+    }
+    return '';
+  };
+
+  let meetUrl = extractMeetUrl(gcalData);
+  let createStatusCode = gcalData?.conferenceData?.createRequest?.status?.statusCode;
+
+  if (createStatusCode === 'failure') {
+    const err: any = new Error(
+      'Google Calendar reported a conference creation failure. Ensure Google Meet is enabled for this Google account.'
+    );
+    err.httpStatus = 502;
+    err.code = 'CONFERENCE_CREATION_FAILED';
+    err.googleEventId = googleEventId;
+    throw err;
+  }
+
+  // Poll up to 5 times with backoff if Google is still provisioning the Meet conference asynchronously
+  let pollCount = 0;
+  while ((!meetUrl || !validateGenuineGoogleMeetUrl(meetUrl).valid) && pollCount < 5) {
+    if (createStatusCode === 'failure') break;
+    pollCount++;
+    const delayMs = pollCount <= 2 ? 800 : 1200;
+    console.log(`[Google Meet Integration] Polling conference status for event ${googleEventId} (attempt ${pollCount}/5)...`);
+    await new Promise((resolve) => setTimeout(resolve, delayMs));
+    try {
+      const pollResp = await fetch(
+        `https://www.googleapis.com/calendar/v3/calendars/primary/events/${encodeURIComponent(googleEventId)}?conferenceDataVersion=1`,
+        {
+          headers: {
+            Authorization: `Bearer ${params.token}`,
+            'Content-Type': 'application/json',
+          },
+        }
+      );
+      if (pollResp.ok) {
+        const polledData: any = await pollResp.json();
+        createStatusCode = polledData?.conferenceData?.createRequest?.status?.statusCode || createStatusCode;
+        if (createStatusCode === 'failure') {
+          break;
+        }
+        const candidateUrl = extractMeetUrl(polledData);
+        if (candidateUrl && validateGenuineGoogleMeetUrl(candidateUrl).valid) {
+          meetUrl = candidateUrl;
+          break;
+        }
+      }
+    } catch (pollErr) {
+      console.warn('[Google Meet Integration] Polling attempt failed:', pollErr);
+    }
+  }
+
+  // STRICT VALIDATION: Never fabricate a fallback URL or report success without a genuine Google Meet link
+  const validation = validateGenuineGoogleMeetUrl(meetUrl);
+  if (!validation.valid || !validation.normalizedUrl) {
+    console.error('[Google Meet Integration] Event created without valid Meet URL:', {
+      googleEventId,
+      createStatusCode,
+      returnedUrl: meetUrl || null,
+    });
+    const err: any = new Error(
+      'Google Calendar created the event, but did not return a valid Google Meet conference URL. Please ensure Google Meet is enabled for your Google account.'
+    );
+    err.httpStatus = 502;
+    err.code = 'CONFERENCE_URL_MISSING';
+    err.googleEventId = googleEventId;
+    throw err;
+  }
+
+  const hostGoogleAccount =
+    gcalData?.creator?.email ||
+    gcalData?.organizer?.email ||
+    params.hostEmail;
+
+  console.log(`[Google Meet Integration] Genuine Meet URL created: ${validation.normalizedUrl} (Event ID: ${googleEventId})`);
+
+  return {
+    googleEventId,
+    meetUrl: validation.normalizedUrl,
+    hostGoogleAccount,
+    conferenceStatus: 'CREATED',
+  };
+}
+
+function resolveSessionTimeWindow(body: any): { startIso: string; endIso: string } {
+  let startIso = body.scheduledStart;
+  let endIso = body.scheduledEnd;
+
+  if (!startIso) {
+    let d = new Date(Date.now() + 3600000);
+    if (body.date) {
+      const rawDate = String(body.date).trim();
+      if (rawDate.toLowerCase() === 'tomorrow') d = new Date(Date.now() + 86400000);
+      else if (rawDate.toLowerCase() !== 'today') {
+        const parsed = new Date(rawDate);
+        if (!isNaN(parsed.getTime())) d = parsed;
+      }
+    }
+    if (body.startTime) {
+      const timeMatch = String(body.startTime).match(/(\d{1,2}):(\d{2})(?:\s*([APap][Mm]))?/);
+      if (timeMatch) {
+        let hours = parseInt(timeMatch[1], 10);
+        const minutes = parseInt(timeMatch[2], 10);
+        const ampm = timeMatch[3]?.toUpperCase();
+        if (ampm === 'PM' && hours < 12) hours += 12;
+        if (ampm === 'AM' && hours === 12) hours = 0;
+        d.setHours(hours, minutes, 0, 0);
+      }
+    }
+    startIso = d.toISOString();
+  }
+
+  const durationMinsMatch = String(body.duration || '60').match(/(\d+)/);
+  const durationMins = durationMinsMatch ? Math.max(15, Math.min(480, parseInt(durationMinsMatch[1], 10))) : 60;
+
+  if (!endIso) {
+    endIso = new Date(new Date(startIso).getTime() + durationMins * 60 * 1000).toISOString();
+  }
+
+  return { startIso, endIso };
+}
 
 // Google Meet / Calendar OAuth Configuration Status Endpoint
 apiRouter.get('/sessions/google-auth-status', async (_req: Request, res: Response) => {
-  return res.status(200).json({
-    configured: true,
-    provider: 'google_calendar',
-    scope: 'https://www.googleapis.com/auth/calendar.events',
-    projectId: 'gen-lang-client-0911605900',
-    message: 'Google Workspace Calendar and Meet OAuth is configured. Authenticate with Google to schedule genuine Google Meet sessions.',
-  });
+  try {
+    const oauthCfg = readFirebaseOAuthConfig();
+    const db = await getDatabase();
+    const allSessions = queryAll(db, `SELECT id, meeting_url, conference_status FROM live_sessions`);
+    const invalidSessionsCount = allSessions.filter((s) => !isSessionConferenceHealthy(s)).length;
+
+    return res.status(200).json({
+      configured: oauthCfg.configured,
+      oAuthClientIdConfigured: oauthCfg.oAuthClientIdConfigured,
+      provider: 'google_calendar',
+      scope: 'https://www.googleapis.com/auth/calendar.events',
+      projectId: oauthCfg.projectId,
+      invalidSessionsCount,
+      message: oauthCfg.configured
+        ? 'Google Calendar OAuth 2.0 client is configured. Authenticate with Google to create genuine Google Meet conferences.'
+        : 'Google OAuth configuration is incomplete. Verify firebase-applet-config.json and Google Calendar API enablement.',
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: 'Failed to inspect Google OAuth status.', message: err?.message });
+  }
 });
 
 // Get all Live Sessions
-apiRouter.get('/sessions', async (_req: Request, res: Response) => {
+apiRouter.get('/sessions', async (req: Request, res: Response) => {
   try {
+    const caller = await getAuthenticatedUser(req);
+    const isAuthenticated = Boolean(caller);
+
     const db = await getDatabase();
     const sessions = queryAll(
       db,
@@ -2428,36 +2795,14 @@ apiRouter.get('/sessions', async (_req: Request, res: Response) => {
     );
 
     return res.status(200).json({
-      sessions: sessions.map((s) => ({
-        id: s.id,
-        title: s.title,
-        subject: s.subject,
-        topic: s.topic || s.subject,
-        description: s.description,
-        scheduledStart: s.scheduled_start,
-        scheduledEnd: s.scheduled_end,
-        duration: s.duration || '60 mins',
-        platform: s.platform,
-        meetingUrl: s.meeting_url,
-        googleEventId: s.google_event_id || undefined,
-        createdBy: s.created_by,
-        instructorName: s.instructor_name,
-        instructorCollege: s.instructor_college,
-        hostEmail: s.host_email || 'omtajane2806@gmail.com',
-        audience: s.audience || 'All YuvaSetu Students',
-        meetingPassword: s.meeting_password || '',
-        status: s.status,
-        participantCount: s.participant_count,
-        createdAt: s.created_at,
-        updatedAt: s.updated_at,
-      })),
+      sessions: sessions.map((s) => serializeLiveSession(s, isAuthenticated)),
     });
   } catch (err: any) {
     return res.status(500).json({ error: 'Failed to fetch live sessions.', message: err?.message });
   }
 });
 
-// Create Live Session via Real Google Meet / Google Calendar API (Official Integration)
+// Create Live Session via Official Google Calendar API (conferenceDataVersion=1)
 apiRouter.post('/sessions/create-google-meet', async (req: Request, res: Response) => {
   try {
     const caller = await getAuthenticatedUser(req);
@@ -2468,6 +2813,20 @@ apiRouter.post('/sessions/create-google-meet', async (req: Request, res: Respons
       });
     }
 
+    if (caller.role !== 'admin') {
+      return res.status(403).json({
+        error: 'Forbidden: Only authorized administrators can create Google Meet live sessions.',
+      });
+    }
+
+    const oauthCfg = readFirebaseOAuthConfig();
+    if (!oauthCfg.configured) {
+      return res.status(503).json({
+        error: 'Google OAuth is not configured on this server. Unable to create a Google Meet conference.',
+        code: 'GOOGLE_OAUTH_NOT_CONFIGURED',
+      });
+    }
+
     const googleAccessToken = (
       req.body.googleAccessToken ||
       (req.headers['x-google-access-token'] as string)
@@ -2475,312 +2834,431 @@ apiRouter.post('/sessions/create-google-meet', async (req: Request, res: Respons
 
     if (!googleAccessToken) {
       return res.status(401).json({
-        error: 'Google OAuth access token is required. Please authorize with Google to schedule a Google Meet session.',
+        error: 'Google OAuth access token is required. Please sign in with Google and grant Calendar permissions.',
+        code: 'GOOGLE_AUTH_REQUIRED',
       });
     }
-
-    const token = googleAccessToken;
 
     const {
       title,
       subject,
       topic,
       description,
-      date,
-      startTime,
       duration = '60 mins',
       audience = 'All YuvaSetu Students',
       meetingPassword = '',
       hostName = caller.name,
       hostEmail = caller.email,
-      hostId = caller.id,
-      scheduledStart: customStartIso,
-      scheduledEnd: customEndIso,
+      idempotencyKey: rawIdempotencyKey,
     } = req.body;
 
-    if (!title || !title.trim()) {
+    if (!title || !String(title).trim()) {
       return res.status(400).json({ error: 'Meeting title is required.' });
     }
-    if (!subject || !subject.trim()) {
+    if (!subject || !String(subject).trim()) {
       return res.status(400).json({ error: 'Subject is required.' });
     }
 
-    // Determine start and end RFC 3339 / ISO timestamps
-    let startIso = customStartIso;
-    let endIso = customEndIso;
-    if (!startIso) {
-      const now = new Date();
-      let d = new Date(Date.now() + 3600000);
-      if (date) {
-        const rawDate = String(date).trim();
-        if (rawDate.toLowerCase() === 'tomorrow') d = new Date(Date.now() + 86400000);
-        else if (rawDate.toLowerCase() !== 'today') {
-          const parsed = new Date(rawDate);
-          if (!isNaN(parsed.getTime())) d = parsed;
-        }
-      }
-      if (startTime) {
-        const timeMatch = String(startTime).match(/(\d{1,2}):(\d{2})(?:\s*([APap][Mm]))?/);
-        if (timeMatch) {
-          let hours = parseInt(timeMatch[1], 10);
-          const minutes = parseInt(timeMatch[2], 10);
-          const ampm = timeMatch[3]?.toUpperCase();
-          if (ampm === 'PM' && hours < 12) hours += 12;
-          if (ampm === 'AM' && hours === 12) hours = 0;
-          d.setHours(hours, minutes, 0, 0);
-        }
-      }
-      startIso = d.toISOString();
-      endIso = new Date(d.getTime() + 60 * 60 * 1000).toISOString();
-    }
-
-    if (!endIso) {
-      endIso = new Date(new Date(startIso).getTime() + 60 * 60 * 1000).toISOString();
-    }
-
-    // Call official Google Calendar API with conferenceDataVersion=1 to generate real Google Meet
-    const requestId = `yuvasetu-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
-    const eventPayload = {
-      summary: `YuvaSetu: ${title.trim()}`,
-      description: `${description || ''}\n\nSubject: ${subject}\nTopic: ${topic || subject}\nHost: ${hostName} (${hostEmail})\nAudience: ${audience}\nPlatform: YuvaSetu EdTech`,
-      start: {
-        dateTime: startIso,
-      },
-      end: {
-        dateTime: endIso,
-      },
-      conferenceData: {
-        createRequest: {
-          requestId,
-          conferenceSolutionKey: {
-            type: 'hangoutsMeet',
-          },
-        },
-      },
-      reminders: {
-        useDefault: true,
-      },
-    };
-
-    console.log(`[Google Meet Integration] Initiating Google Calendar API call for: "${title.trim()}"`);
-
-    const gcalResp = await fetch(
-      'https://www.googleapis.com/calendar/v3/calendars/primary/events?conferenceDataVersion=1',
-      {
-        method: 'POST',
-        headers: {
-          'Authorization': `Bearer ${token}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(eventPayload),
-      }
-    );
-
-    const gcalData: any = await gcalResp.json();
-
-    if (!gcalResp.ok) {
-      console.error('[Google Meet Integration] Calendar API error response:', gcalData);
-      const errDetail = gcalData?.error?.message || 'Google Calendar API rejected the request.';
-      const errCode = gcalData?.error?.code || gcalResp.status;
-
-      if (errCode === 401) {
-        return res.status(401).json({
-          error: 'Google authorization expired or invalid. Please sign in with Google again to refresh calendar permissions.',
-          details: errDetail,
-        });
-      }
-      if (errCode === 403) {
-        return res.status(403).json({
-          error: 'Insufficient Google Calendar permissions. Please ensure the Google Calendar scope was granted.',
-          details: errDetail,
-        });
-      }
-      return res.status(gcalResp.status).json({
-        error: `Failed to create Google Meet session: ${errDetail}`,
-        details: gcalData?.error,
-      });
-    }
-
-    const googleEventId = gcalData.id;
-    let meetUrl = '';
-
-    // Extract official Google Meet entrypoint
-    if (gcalData.conferenceData && Array.isArray(gcalData.conferenceData.entryPoints)) {
-      const videoEntry = gcalData.conferenceData.entryPoints.find((e: any) => e.entryPointType === 'video');
-      if (videoEntry && videoEntry.uri) {
-        meetUrl = videoEntry.uri;
-      }
-    }
-    if (!meetUrl && gcalData.hangoutLink) {
-      meetUrl = gcalData.hangoutLink;
-    }
-
-    // Handle asynchronous conference creation if status is pending
-    let pollCount = 0;
-    while ((!meetUrl || !meetUrl.includes('meet.google.com')) && pollCount < 3) {
-      const isPending = gcalData.conferenceData?.createRequest?.status?.statusCode === 'pending';
-      if (isPending || !meetUrl) {
-        pollCount++;
-        console.log(`[Google Meet Integration] Waiting for asynchronous conference creation (attempt ${pollCount})...`);
-        await new Promise((resolve) => setTimeout(resolve, 1000));
-        try {
-          const pollResp = await fetch(
-            `https://www.googleapis.com/calendar/v3/calendars/primary/events/${googleEventId}?conferenceDataVersion=1`,
-            {
-              headers: {
-                Authorization: `Bearer ${token}`,
-                'Content-Type': 'application/json',
-              },
-            }
-          );
-          if (pollResp.ok) {
-            const polledData: any = await pollResp.json();
-            if (polledData.conferenceData?.entryPoints) {
-              const video = polledData.conferenceData.entryPoints.find((e: any) => e.entryPointType === 'video');
-              if (video && video.uri) {
-                meetUrl = video.uri;
-                break;
-              }
-            }
-            if (polledData.hangoutLink) {
-              meetUrl = polledData.hangoutLink;
-              break;
-            }
-          }
-        } catch (pollErr) {
-          console.warn('[Google Meet Integration] Polling error:', pollErr);
-        }
-      } else {
-        break;
-      }
-    }
-
-    // STRICT VALIDATION: Never report success without a genuine meet.google.com link
-    if (!meetUrl || !meetUrl.includes('meet.google.com')) {
-      console.error('[Google Meet Integration] Meeting created without video link:', gcalData);
-      return res.status(502).json({
-        error: 'Google Calendar created the event, but did not return a valid Google Meet link. Please ensure Google Meet is enabled for your Google account.',
-        googleEventId,
-      });
-    }
-
-    console.log(`[Google Meet Integration] Real Meet URL created: ${meetUrl} (Google Event ID: ${googleEventId})`);
-
-    // Save session in SQLite database
     const db = await getDatabase();
+    const idempotencyKey =
+      typeof rawIdempotencyKey === 'string' && rawIdempotencyKey.trim()
+        ? `${caller.id}:${rawIdempotencyKey.trim().slice(0, 128)}`
+        : null;
 
-    // Idempotency check: see if session already exists for this google_event_id
-    const existing = queryOne(db, `SELECT * FROM live_sessions WHERE google_event_id = ?`, [googleEventId]);
-    if (existing) {
-      return res.status(200).json({
-        success: true,
-        id: existing.id,
-        session: {
-          id: existing.id,
-          title: existing.title,
-          subject: existing.subject,
-          topic: existing.topic || existing.subject,
-          description: existing.description,
-          scheduledStart: existing.scheduled_start,
-          scheduledEnd: existing.scheduled_end,
-          duration: existing.duration,
-          platform: 'Google Meet',
-          meetingUrl: existing.meeting_url,
-          googleEventId: existing.google_event_id,
-          hostName: existing.instructor_name,
-          hostEmail: existing.host_email,
-          audience: existing.audience,
-          meetingPassword: existing.meeting_password,
-          status: existing.status,
-        },
-        message: 'Live session already exists and is up to date.',
-      });
+    // PRE-CALL IDEMPOTENCY CHECK: Prevent duplicate Google Calendar events on retries
+    if (idempotencyKey) {
+      const existingByKey = queryOne(
+        db,
+        `SELECT s.*, (SELECT COUNT(*) FROM session_participations WHERE session_id = s.id) AS participant_count
+         FROM live_sessions s WHERE s.idempotency_key = ?`,
+        [idempotencyKey]
+      );
+      if (existingByKey && isSessionConferenceHealthy(existingByKey)) {
+        return res.status(200).json({
+          success: true,
+          idempotentReplay: true,
+          id: existingByKey.id,
+          session: serializeLiveSession(existingByKey, true),
+          message: 'Existing Google Meet session returned (duplicate Calendar event prevented).',
+        });
+      }
     }
 
-    const sessionId = generateId('session');
-    const now = new Date().toISOString();
+    const executeCreation = async () => {
+      const { startIso, endIso } = resolveSessionTimeWindow(req.body);
 
-    execute(
-      db,
-      `INSERT INTO live_sessions (
-        id, title, subject, description, scheduled_start, scheduled_end,
-        platform, meeting_url, created_by, instructor_name, instructor_college,
-        host_email, duration, audience, topic, meeting_password, google_event_id,
-        status, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'SCHEDULED', ?, ?)`,
-      [
-        sessionId,
-        title.trim(),
-        subject.trim(),
-        description || null,
+      const createdConference = await createRealGoogleMeetConference({
+        token: googleAccessToken,
+        title: String(title).trim(),
+        subject: String(subject).trim(),
+        topic: String(topic || subject).trim(),
+        description: String(description || ''),
+        hostName: String(hostName || caller.name),
+        hostEmail: String(hostEmail || caller.email),
+        audience: String(audience || 'All YuvaSetu Students'),
         startIso,
         endIso,
-        'Google Meet',
-        meetUrl.trim(),
-        hostId,
-        hostName,
-        'YuvaSetu Academic Lead',
-        hostEmail,
-        duration,
-        audience,
-        topic || subject.trim(),
-        meetingPassword || null,
-        googleEventId,
-        now,
-        now,
-      ]
-    );
+      });
 
-    saveDatabase();
+      // Secondary idempotency check by Google Event ID
+      const existingByEvent = queryOne(
+        db,
+        `SELECT s.*, (SELECT COUNT(*) FROM session_participations WHERE session_id = s.id) AS participant_count
+         FROM live_sessions s WHERE s.google_event_id = ?`,
+        [createdConference.googleEventId]
+      );
+      if (existingByEvent) {
+        return {
+          status: 200,
+          payload: {
+            success: true,
+            idempotentReplay: true,
+            id: existingByEvent.id,
+            session: serializeLiveSession(existingByEvent, true),
+            message: 'Live session already exists and is up to date.',
+          },
+        };
+      }
 
-    // Audit log
-    execute(
-      db,
-      `INSERT INTO activity_logs (id, user_id, user_name, user_email, action, entity_type, entity_id, metadata, created_at)
-       VALUES (?, ?, ?, ?, 'CREATE_LIVE_SESSION_GOOGLE_MEET', 'session', ?, ?, ?)`,
-      [
-        generateId('act'),
-        hostId,
-        hostName,
-        hostEmail,
-        sessionId,
-        JSON.stringify({ title: title.trim(), meetUrl, googleEventId }),
-        now,
-      ]
-    );
+      const sessionId = generateId('session');
+      const now = new Date().toISOString();
 
-    return res.status(201).json({
-      success: true,
-      id: sessionId,
-      session: {
-        id: sessionId,
-        title: title.trim(),
-        subject: subject.trim(),
-        topic: topic || subject.trim(),
-        description,
-        scheduledStart: startIso,
-        scheduledEnd: endIso,
-        duration,
-        platform: 'Google Meet',
-        meetingUrl: meetUrl.trim(),
-        googleEventId,
-        hostName,
-        hostEmail,
-        audience,
-        status: 'SCHEDULED',
-      },
-      message: 'Google Meet session scheduled successfully.',
-    });
+      execute(
+        db,
+        `INSERT INTO live_sessions (
+          id, title, subject, description, scheduled_start, scheduled_end,
+          platform, meeting_url, created_by, instructor_name, instructor_college,
+          host_email, duration, audience, topic, meeting_password, google_event_id,
+          host_google_account, conference_status, idempotency_key,
+          status, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, 'Google Meet', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'CREATED', ?, 'SCHEDULED', ?, ?)`,
+        [
+          sessionId,
+          String(title).trim(),
+          String(subject).trim(),
+          description ? String(description).trim() : null,
+          startIso,
+          endIso,
+          createdConference.meetUrl,
+          caller.id,
+          String(hostName || caller.name),
+          caller.college || 'YuvaSetu Academic Lead',
+          String(hostEmail || caller.email),
+          duration,
+          audience,
+          String(topic || subject).trim(),
+          meetingPassword ? String(meetingPassword).trim() : null,
+          createdConference.googleEventId,
+          createdConference.hostGoogleAccount,
+          idempotencyKey,
+          now,
+          now,
+        ]
+      );
+
+      execute(
+        db,
+        `INSERT INTO activity_logs (id, user_id, user_name, user_email, action, entity_type, entity_id, metadata, created_at)
+         VALUES (?, ?, ?, ?, 'CREATE_LIVE_SESSION_GOOGLE_MEET', 'session', ?, ?, ?)`,
+        [
+          generateId('act'),
+          caller.id,
+          caller.name,
+          caller.email,
+          sessionId,
+          JSON.stringify({
+            title: String(title).trim(),
+            meetUrl: createdConference.meetUrl,
+            googleEventId: createdConference.googleEventId,
+            hostGoogleAccount: createdConference.hostGoogleAccount,
+            conferenceStatus: 'CREATED',
+          }),
+          now,
+        ]
+      );
+
+      saveDatabase();
+
+      const persisted = queryOne(
+        db,
+        `SELECT s.*, 0 AS participant_count FROM live_sessions s WHERE s.id = ?`,
+        [sessionId]
+      );
+
+      return {
+        status: 201,
+        payload: {
+          success: true,
+          id: sessionId,
+          session: serializeLiveSession(persisted, true),
+          message: 'Genuine Google Meet session created and saved successfully.',
+        },
+      };
+    };
+
+    if (idempotencyKey) {
+      let pending = inFlightMeetCreations.get(idempotencyKey);
+      if (!pending) {
+        pending = executeCreation().finally(() => {
+          inFlightMeetCreations.delete(idempotencyKey);
+        });
+        inFlightMeetCreations.set(idempotencyKey, pending);
+      }
+      const outcome = await pending;
+      return res.status(outcome.status).json(outcome.payload);
+    }
+
+    const outcome = await executeCreation();
+    return res.status(outcome.status).json(outcome.payload);
   } catch (err: any) {
-    console.error('Create Google Meet Session API Error:', err);
-    return res.status(500).json({
-      error: 'Failed to create Google Meet session.',
-      message: err?.message,
+    console.error('Create Google Meet Session API Error:', err?.message || err);
+    const status = err?.httpStatus || 500;
+    return res.status(status).json({
+      error: err?.message || 'Failed to create Google Meet session.',
+      code: err?.code || 'CREATE_GOOGLE_MEET_FAILED',
+      details: err?.details,
     });
   }
 });
 
-// Create Live Session (Direct / Custom URL Fallback)
+// Safe Repair Endpoint for Existing Sessions with Invalid/Placeholder Meet URLs (e.g. yvs-live-room)
+apiRouter.post('/sessions/:id/repair-google-meet', async (req: Request, res: Response) => {
+  try {
+    const { id } = req.params;
+    const caller = await getAuthenticatedUser(req);
+    if (!caller) {
+      return res.status(401).json({ error: 'Unauthorized: Authentication required.' });
+    }
+
+    const db = await getDatabase();
+    const existing = queryOne(
+      db,
+      `SELECT s.*, (SELECT COUNT(*) FROM session_participations WHERE session_id = s.id) AS participant_count
+       FROM live_sessions s WHERE s.id = ?`,
+      [id]
+    );
+    if (!existing) {
+      return res.status(404).json({ error: 'Live session not found.' });
+    }
+
+    if (!isResourceOwnerOrAdmin(caller, existing.created_by, existing.host_email)) {
+      return res.status(403).json({
+        error: 'Forbidden: Only the assigned host or platform administrators can repair this session.',
+      });
+    }
+
+    // Idempotency: if the session already has a genuine Google Calendar Meet link, reuse it
+    if (isSessionConferenceHealthy(existing) && existing.google_event_id && !req.body.force) {
+      return res.status(200).json({
+        success: true,
+        idempotentReplay: true,
+        session: serializeLiveSession(existing, true),
+        message: 'Session already has a valid Google Meet conference URL.',
+      });
+    }
+
+    const googleAccessToken = (
+      req.body.googleAccessToken ||
+      (req.headers['x-google-access-token'] as string)
+    )?.trim();
+
+    if (!googleAccessToken) {
+      return res.status(401).json({
+        error: 'Google OAuth access token is required to generate a genuine Google Meet conference for this session.',
+        code: 'GOOGLE_AUTH_REQUIRED',
+      });
+    }
+
+    const lockKey = `repair:${id}`;
+    let pending = inFlightMeetCreations.get(lockKey);
+    if (!pending) {
+      pending = (async () => {
+        const startIso = existing.scheduled_start || new Date(Date.now() + 3600000).toISOString();
+        const endIso =
+          existing.scheduled_end ||
+          new Date(new Date(startIso).getTime() + 60 * 60 * 1000).toISOString();
+
+        const createdConference = await createRealGoogleMeetConference({
+          token: googleAccessToken,
+          title: existing.title,
+          subject: existing.subject,
+          topic: existing.topic || existing.subject,
+          description: existing.description || '',
+          hostName: existing.instructor_name || caller.name,
+          hostEmail: existing.host_email || caller.email,
+          audience: existing.audience || 'All YuvaSetu Students',
+          startIso,
+          endIso,
+        });
+
+        const now = new Date().toISOString();
+        execute(
+          db,
+          `UPDATE live_sessions
+           SET meeting_url = ?,
+               google_event_id = ?,
+               host_google_account = ?,
+               conference_status = 'CREATED',
+               updated_at = ?
+           WHERE id = ?`,
+          [
+            createdConference.meetUrl,
+            createdConference.googleEventId,
+            createdConference.hostGoogleAccount,
+            now,
+            id,
+          ]
+        );
+
+        execute(
+          db,
+          `INSERT INTO activity_logs (id, user_id, user_name, user_email, action, entity_type, entity_id, metadata, created_at)
+           VALUES (?, ?, ?, ?, 'REPAIR_LIVE_SESSION_GOOGLE_MEET', 'session', ?, ?, ?)`,
+          [
+            generateId('act'),
+            caller.id,
+            caller.name,
+            caller.email,
+            id,
+            JSON.stringify({
+              previousUrl: existing.meeting_url,
+              newMeetUrl: createdConference.meetUrl,
+              googleEventId: createdConference.googleEventId,
+              hostGoogleAccount: createdConference.hostGoogleAccount,
+            }),
+            now,
+          ]
+        );
+
+        saveDatabase();
+
+        const updated = queryOne(
+          db,
+          `SELECT s.*, (SELECT COUNT(*) FROM session_participations WHERE session_id = s.id) AS participant_count
+           FROM live_sessions s WHERE s.id = ?`,
+          [id]
+        );
+
+        return {
+          success: true,
+          session: serializeLiveSession(updated, true),
+          message: 'Session repaired with a genuine Google Meet conference URL. All session details and participants were preserved.',
+        };
+      })().finally(() => {
+        inFlightMeetCreations.delete(lockKey);
+      });
+      inFlightMeetCreations.set(lockKey, pending);
+    }
+
+    const result = await pending;
+    return res.status(200).json(result);
+  } catch (err: any) {
+    console.error('Repair Google Meet Session Error:', err?.message || err);
+    return res.status(err?.httpStatus || 500).json({
+      error: err?.message || 'Failed to repair session with Google Meet.',
+      code: err?.code || 'REPAIR_GOOGLE_MEET_FAILED',
+      details: err?.details,
+    });
+  }
+});
+
+// Start Live Session (Verified Host + Strict Genuine Meet URL Check)
+apiRouter.post('/sessions/:id/start', async (req: Request, res: Response) => {
+  try {
+    const { id } = req.params;
+    const caller = await getAuthenticatedUser(req);
+    if (!caller) {
+      return res.status(401).json({ error: 'Unauthorized: Authentication required.' });
+    }
+
+    const db = await getDatabase();
+    const existing = queryOne(
+      db,
+      `SELECT s.*, (SELECT COUNT(*) FROM session_participations WHERE session_id = s.id) AS participant_count
+       FROM live_sessions s WHERE s.id = ?`,
+      [id]
+    );
+    if (!existing) {
+      return res.status(404).json({ error: 'Live session not found.' });
+    }
+
+    if (!isResourceOwnerOrAdmin(caller, existing.created_by, existing.host_email)) {
+      return res.status(403).json({
+        error: 'Forbidden: Only the assigned host or platform administrators can start this live session.',
+      });
+    }
+
+    if (existing.status === 'CANCELLED') {
+      return res.status(400).json({ error: 'Cannot start a cancelled session.' });
+    }
+
+    const validation = validateGenuineGoogleMeetUrl(existing.meeting_url);
+    if (!validation.valid || !validation.normalizedUrl || !isSessionConferenceHealthy(existing)) {
+      return res.status(400).json({
+        error:
+          validation.reason ||
+          'This session does not have a genuine Google Meet URL. Please repair or generate a real Google Meet conference before starting.',
+        code: 'INVALID_MEET_URL',
+        needsRepair: true,
+      });
+    }
+
+    const now = new Date().toISOString();
+    const wasAlreadyLive = existing.status === 'LIVE';
+
+    if (!wasAlreadyLive) {
+      execute(db, `UPDATE live_sessions SET status = 'LIVE', updated_at = ? WHERE id = ?`, [now, id]);
+
+      execute(
+        db,
+        `INSERT INTO notifications (id, user_id, type, title, message, is_read, related_entity_id, related_entity_type, created_at)
+         VALUES (?, 'all', 'session', ?, ?, 0, ?, 'live_session', ?)`,
+        [
+          generateId('notif'),
+          `Live Now: ${existing.title}`,
+          `${existing.instructor_name || caller.name} has started the live session for ${existing.subject}. Click to join!`,
+          id,
+          now,
+        ]
+      );
+
+      execute(
+        db,
+        `INSERT INTO activity_logs (id, user_id, user_name, user_email, action, entity_type, entity_id, metadata, created_at)
+         VALUES (?, ?, ?, ?, 'START_LIVE_SESSION', 'session', ?, ?, ?)`,
+        [
+          generateId('act'),
+          caller.id,
+          caller.name,
+          caller.email,
+          id,
+          JSON.stringify({ title: existing.title, meetingUrl: validation.normalizedUrl }),
+          now,
+        ]
+      );
+
+      saveDatabase();
+    }
+
+    const updated = queryOne(
+      db,
+      `SELECT s.*, (SELECT COUNT(*) FROM session_participations WHERE session_id = s.id) AS participant_count
+       FROM live_sessions s WHERE s.id = ?`,
+      [id]
+    );
+
+    return res.status(200).json({
+      success: true,
+      meetingUrl: validation.normalizedUrl,
+      session: serializeLiveSession(updated, true),
+      message: 'Live session started with verified Google Meet conference.',
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: 'Failed to start live session.', message: err?.message });
+  }
+});
+
+// Create Live Session (Manual Genuine Google Meet URL Entry — Strictly Validated)
 apiRouter.post('/sessions', async (req: Request, res: Response) => {
   try {
     const caller = await getAuthenticatedUser(req);
@@ -2788,6 +3266,12 @@ apiRouter.post('/sessions', async (req: Request, res: Response) => {
       return res.status(401).json({
         error: 'Authentication required',
         message: 'You must be logged in to YuvaSetu to schedule a live session.',
+      });
+    }
+
+    if (caller.role !== 'admin') {
+      return res.status(403).json({
+        error: 'Forbidden: Only authorized administrators can create live sessions.',
       });
     }
 
@@ -2801,46 +3285,30 @@ apiRouter.post('/sessions', async (req: Request, res: Response) => {
     const createdBy = caller.id;
     const instructorName = req.body.instructorName || caller.name || 'YuvaSetu Academic Lead';
     const instructorCollege = req.body.instructorCollege || caller.college || 'YuvaSetu Academic Lead';
-    const hostEmail = caller.email || req.body.hostEmail || 'omtajane2806@gmail.com';
+    const hostEmail = caller.email;
     const duration = req.body.duration || '60 mins';
     const audience = req.body.audience || 'All YuvaSetu Students';
     const meetingPassword = req.body.meetingPassword || req.body.meeting_password || '';
 
-    let scheduledStart = new Date(Date.now() + 3600000).toISOString();
-    if (req.body.scheduledStart) {
-      const d = new Date(req.body.scheduledStart);
-      if (!isNaN(d.getTime())) scheduledStart = d.toISOString();
-    } else if (req.body.date) {
-      const rawDate = String(req.body.date).trim();
-      let d = new Date();
-      if (rawDate.toLowerCase() === 'tomorrow') d = new Date(Date.now() + 86400000);
-      else if (rawDate.toLowerCase() !== 'today') {
-        const parsed = new Date(rawDate);
-        if (!isNaN(parsed.getTime())) d = parsed;
-      }
-      scheduledStart = d.toISOString();
-    }
-
-    let scheduledEnd = new Date(new Date(scheduledStart).getTime() + 60 * 60 * 1000).toISOString();
-    if (req.body.scheduledEnd) {
-      const d = new Date(req.body.scheduledEnd);
-      if (!isNaN(d.getTime())) scheduledEnd = d.toISOString();
-    }
+    const { startIso: scheduledStart, endIso: scheduledEnd } = resolveSessionTimeWindow(req.body);
 
     if (!title || !subject || !meetingUrl) {
-      return res.status(400).json({ error: 'Title, subject, and meeting URL are required.' });
+      return res.status(400).json({ error: 'Title, subject, and a valid Google Meet URL are required.' });
     }
 
-    // Validate meeting URL
-    try {
-      new URL(meetingUrl);
-    } catch {
-      return res.status(400).json({ error: 'Meeting URL must be a valid http or https URL.' });
+    // STRICT VALIDATION: Reject yvs-live-room, /new, fabricated codes, non-HTTPS, and non-Meet URLs
+    const validation = validateGenuineGoogleMeetUrl(meetingUrl);
+    if (!validation.valid || !validation.normalizedUrl) {
+      return res.status(400).json({
+        error: validation.reason || 'Invalid Google Meet URL.',
+        code: 'INVALID_MEET_URL',
+      });
     }
 
     const db = await getDatabase();
     const id = generateId('session');
     const now = new Date().toISOString();
+    const conferenceStatus = googleEventId ? 'CREATED' : 'MANUAL_VERIFIED';
 
     execute(
       db,
@@ -2848,26 +3316,29 @@ apiRouter.post('/sessions', async (req: Request, res: Response) => {
         id, title, subject, description, scheduled_start, scheduled_end,
         platform, meeting_url, created_by, instructor_name, instructor_college,
         host_email, duration, audience, topic, meeting_password, google_event_id,
+        host_google_account, conference_status,
         status, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'SCHEDULED', ?, ?)`,
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'SCHEDULED', ?, ?)`,
       [
         id,
-        title.trim(),
-        subject,
-        description || null,
+        String(title).trim(),
+        String(subject).trim(),
+        description ? String(description).trim() : null,
         scheduledStart,
         scheduledEnd,
         platform || 'Google Meet',
-        meetingUrl.trim(),
+        validation.normalizedUrl,
         createdBy,
-        instructorName || 'Platform Instructor',
-        instructorCollege || 'YuvaSetu Academic Lead',
+        instructorName,
+        instructorCollege,
         hostEmail,
         duration,
         audience,
-        topic,
+        String(topic || subject).trim(),
         meetingPassword || null,
         googleEventId,
+        googleEventId ? hostEmail : null,
+        conferenceStatus,
         now,
         now,
       ]
@@ -2875,25 +3346,16 @@ apiRouter.post('/sessions', async (req: Request, res: Response) => {
 
     saveDatabase();
 
+    const persisted = queryOne(
+      db,
+      `SELECT s.*, 0 AS participant_count FROM live_sessions s WHERE s.id = ?`,
+      [id]
+    );
+
     return res.status(201).json({
       success: true,
       id,
-      session: {
-        id,
-        title: title.trim(),
-        subject,
-        topic,
-        meetingUrl: meetingUrl.trim(),
-        googleEventId: googleEventId || undefined,
-        hostName: instructorName,
-        hostEmail,
-        scheduledStart,
-        scheduledEnd,
-        duration,
-        audience,
-        platform: platform || 'Google Meet',
-        status: 'SCHEDULED',
-      },
+      session: serializeLiveSession(persisted, true),
       message: 'Live session scheduled successfully.',
     });
   } catch (err: any) {
@@ -2901,11 +3363,11 @@ apiRouter.post('/sessions', async (req: Request, res: Response) => {
   }
 });
 
-// Update Live Session Status (Host or Admin only)
+// Update Live Session Status & Metadata (Host or Admin only)
 apiRouter.put('/sessions/:id', async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
-    const { status, title, meetingUrl, googleEventId, scheduledStart, scheduledEnd, userId, userRole, userEmail } = req.body;
+    const { status, title, meetingUrl, googleEventId, scheduledStart, scheduledEnd } = req.body;
 
     const db = await getDatabase();
     const existing = queryOne(db, `SELECT * FROM live_sessions WHERE id = ?`, [id]);
@@ -2913,7 +3375,6 @@ apiRouter.put('/sessions/:id', async (req: Request, res: Response) => {
       return res.status(404).json({ error: 'Session not found.' });
     }
 
-    // Role and ownership verification (Section D)
     const caller = await getAuthenticatedUser(req);
     if (!caller) {
       return res.status(401).json({ error: 'Unauthorized: Authentication required.' });
@@ -2936,11 +3397,36 @@ apiRouter.put('/sessions/:id', async (req: Request, res: Response) => {
       });
     }
 
-    const finalMeetingUrl = meetingUrl !== undefined ? meetingUrl : existing.meeting_url;
-    if (targetStatus === 'LIVE') {
-      if (!finalMeetingUrl || !finalMeetingUrl.trim() || !finalMeetingUrl.startsWith('http')) {
+    let normalizedMeetingUrl: string | null = null;
+    let updatedConferenceStatus: string | null = null;
+
+    if (meetingUrl !== undefined && meetingUrl !== null && String(meetingUrl).trim() !== '') {
+      const urlCheck = validateGenuineGoogleMeetUrl(String(meetingUrl));
+      if (!urlCheck.valid || !urlCheck.normalizedUrl) {
         return res.status(400).json({
-          error: 'Cannot transition session to LIVE without an active, verified Google Meet URL.',
+          error: urlCheck.reason || 'Invalid Google Meet URL.',
+          code: 'INVALID_MEET_URL',
+        });
+      }
+      normalizedMeetingUrl = urlCheck.normalizedUrl;
+      updatedConferenceStatus = googleEventId || existing.google_event_id ? 'CREATED' : 'MANUAL_VERIFIED';
+    }
+
+    const effectiveUrl = normalizedMeetingUrl ?? existing.meeting_url;
+    const effectiveConferenceStatus = updatedConferenceStatus ?? existing.conference_status;
+
+    if (targetStatus === 'LIVE') {
+      if (
+        !isSessionConferenceHealthy({
+          meeting_url: effectiveUrl,
+          conference_status: effectiveConferenceStatus,
+        })
+      ) {
+        return res.status(400).json({
+          error:
+            'Cannot transition session to LIVE without a verified, genuine Google Meet URL. Please repair the session first.',
+          code: 'INVALID_MEET_URL',
+          needsRepair: true,
         });
       }
     }
@@ -2954,6 +3440,7 @@ apiRouter.put('/sessions/:id', async (req: Request, res: Response) => {
            title = COALESCE(?, title),
            meeting_url = COALESCE(?, meeting_url),
            google_event_id = COALESCE(?, google_event_id),
+           conference_status = COALESCE(?, conference_status),
            scheduled_start = COALESCE(?, scheduled_start),
            scheduled_end = COALESCE(?, scheduled_end),
            updated_at = ?
@@ -2961,8 +3448,9 @@ apiRouter.put('/sessions/:id', async (req: Request, res: Response) => {
       [
         targetStatus || null,
         title || null,
-        meetingUrl || null,
+        normalizedMeetingUrl,
         googleEventId || null,
+        updatedConferenceStatus,
         scheduledStart || null,
         scheduledEnd || null,
         now,
@@ -2972,7 +3460,7 @@ apiRouter.put('/sessions/:id', async (req: Request, res: Response) => {
 
     saveDatabase();
 
-    // Trigger platform-wide notification when session goes live (Section C)
+    // Trigger platform-wide notification when session goes live
     if (targetStatus === 'LIVE' && existing.status !== 'LIVE') {
       const notifId = generateId('notif');
       execute(
@@ -2981,7 +3469,7 @@ apiRouter.put('/sessions/:id', async (req: Request, res: Response) => {
          VALUES (?, 'all', 'session', ?, ?, 0, ?, 'live_session', ?)`,
         [
           notifId,
-          `🔴 Live Now: ${existing.title}`,
+          `Live Now: ${existing.title}`,
           `${existing.instructor_name || 'Host'} has started the live session for ${existing.subject}. Click to join!`,
           id,
           now,
@@ -2990,21 +3478,16 @@ apiRouter.put('/sessions/:id', async (req: Request, res: Response) => {
       saveDatabase();
     }
 
-    const updated = queryOne(db, `SELECT * FROM live_sessions WHERE id = ?`, [id]);
+    const updated = queryOne(
+      db,
+      `SELECT s.*, (SELECT COUNT(*) FROM session_participations WHERE session_id = s.id) AS participant_count
+       FROM live_sessions s WHERE s.id = ?`,
+      [id]
+    );
 
     return res.status(200).json({
       success: true,
-      session: {
-        id: updated.id,
-        title: updated.title,
-        subject: updated.subject,
-        topic: updated.topic,
-        status: updated.status,
-        meetingUrl: updated.meeting_url,
-        googleEventId: updated.google_event_id,
-        scheduledStart: updated.scheduled_start,
-        scheduledEnd: updated.scheduled_end,
-      },
+      session: serializeLiveSession(updated, true),
     });
   } catch (err: any) {
     return res.status(500).json({ error: 'Failed to update session.', message: err?.message });
@@ -3040,53 +3523,70 @@ apiRouter.delete('/sessions/:id', async (req: Request, res: Response) => {
   }
 });
 
-// Join Live Meeting (Strict URL validation & participation persistence)
+// Join Live Meeting (Authenticated User Authorization + Strict Genuine Meet URL Verification)
 apiRouter.post('/sessions/:id/join', async (req: Request, res: Response) => {
   try {
-    const { id } = req.params;
-    const { studentId, studentName } = req.body;
+    const caller = await getAuthenticatedUser(req);
+    if (!caller) {
+      return res.status(401).json({
+        error: 'Authentication required. Please log in to join this live session.',
+      });
+    }
 
+    const { id } = req.params;
     const db = await getDatabase();
     const session = queryOne(db, `SELECT * FROM live_sessions WHERE id = ?`, [id]);
     if (!session) {
       return res.status(404).json({ error: 'Live session not found.' });
     }
 
-    if (!session.meeting_url || typeof session.meeting_url !== 'string' || session.meeting_url.trim().length === 0) {
-      return res.status(400).json({ error: 'This live session does not have a configured meeting URL yet.' });
+    if (session.status === 'CANCELLED') {
+      return res.status(400).json({ error: 'This live session has been cancelled.' });
     }
 
-    try {
-      new URL(session.meeting_url);
-    } catch {
-      return res.status(400).json({ error: 'The meeting URL configured for this session is invalid.' });
+    const validation = validateGenuineGoogleMeetUrl(session.meeting_url);
+    if (!validation.valid || !validation.normalizedUrl || !isSessionConferenceHealthy(session)) {
+      return res.status(400).json({
+        error:
+          'This live session does not have a valid Google Meet conference URL yet. Please ask the session host to generate or repair the meeting link.',
+        code: 'INVALID_MEET_URL',
+        needsRepair: true,
+      });
     }
 
     const now = new Date().toISOString();
 
-    // Record real participation in database
-    if (studentId) {
-      execute(
-        db,
-        `INSERT INTO session_participations (id, session_id, student_id, student_name, joined_at)
-         VALUES (?, ?, ?, ?, ?)`,
-        [generateId('part'), id, studentId, studentName || 'Student', now]
-      );
+    // Record real participation using authenticated caller identity (prevents IDOR spoofing)
+    execute(
+      db,
+      `INSERT INTO session_participations (id, session_id, student_id, student_name, joined_at)
+       VALUES (?, ?, ?, ?, ?)`,
+      [generateId('part'), id, caller.id, caller.name || 'Student', now]
+    );
 
-      // Audit log
-      execute(
-        db,
-        `INSERT INTO activity_logs (id, user_id, user_name, action, entity_type, entity_id, metadata, created_at)
-         VALUES (?, ?, ?, 'SESSION_JOINED', 'session', ?, ?, ?)`,
-        [generateId('act'), studentId, studentName || 'Student', id, JSON.stringify({ title: session.title }), now]
-      );
-    }
+    execute(
+      db,
+      `INSERT INTO activity_logs (id, user_id, user_name, user_email, action, entity_type, entity_id, metadata, created_at)
+       VALUES (?, ?, ?, ?, 'SESSION_JOINED', 'session', ?, ?, ?)`,
+      [
+        generateId('act'),
+        caller.id,
+        caller.name || 'Student',
+        caller.email,
+        id,
+        JSON.stringify({ title: session.title, meetingUrl: validation.normalizedUrl }),
+        now,
+      ]
+    );
+
+    saveDatabase();
 
     return res.status(200).json({
       success: true,
-      meetingUrl: session.meeting_url,
+      meetingUrl: validation.normalizedUrl,
       sessionTitle: session.title,
-      platform: session.platform,
+      platform: session.platform || 'Google Meet',
+      googleEventId: session.google_event_id || undefined,
     });
   } catch (err: any) {
     return res.status(500).json({ error: 'Failed to join session.', message: err?.message });

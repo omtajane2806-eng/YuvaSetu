@@ -40,9 +40,10 @@ import {
 import { authService, DEFAULT_ADMIN_USERS } from '../services/authService';
 import {
   acquireGoogleCalendarAccessToken,
-  getStoredGoogleCalendarAccessToken,
+  clearGoogleCalendarAccessToken,
   getStoredGoogleCalendarEmail,
 } from '../services/firebaseAuth';
+import { validateGenuineGoogleMeetUrl, isSessionMeetReady } from '../utils/meetUrlValidator';
 
 export interface LiveSessionsViewProps {
   currentUser: User | null;
@@ -84,14 +85,6 @@ export const LiveSessionsView: React.FC<LiveSessionsViewProps> = ({
     return `${hh}:00`;
   };
 
-  // Helper to generate genuine Google Meet code format
-  const getValidMeetLink = () => {
-    const chars = 'abcdefghijklmnopqrstuvwxyz';
-    const randPart = (len: number) =>
-      Array.from({ length: len }, () => chars[Math.floor(Math.random() * chars.length)]).join('');
-    return `https://meet.google.com/${randPart(3)}-${randPart(4)}-${randPart(3)}`;
-  };
-
   // Create Session Modal State
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [showSuccessCard, setShowSuccessCard] = useState(false);
@@ -111,10 +104,13 @@ export const LiveSessionsView: React.FC<LiveSessionsViewProps> = ({
   const [formError, setFormError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [creationMode, setCreationMode] = useState<'google_auto' | 'manual'>('google_auto');
+  const [createIdempotencyKey, setCreateIdempotencyKey] = useState('');
   const [isConnectingGoogle, setIsConnectingGoogle] = useState(false);
   const [submittingStatusText, setSubmittingStatusText] = useState('Scheduling Live Session...');
   const [googleConnectedEmail, setGoogleConnectedEmail] = useState<string | null>(() => getStoredGoogleCalendarEmail());
   const [goingLiveSessionId, setGoingLiveSessionId] = useState<string | null>(null);
+  const [repairingSessionId, setRepairingSessionId] = useState<string | null>(null);
+  const [joiningSessionId, setJoiningSessionId] = useState<string | null>(null);
   const [endingSessionId, setEndingSessionId] = useState<string | null>(null);
   const [cancellingSessionId, setCancellingSessionId] = useState<string | null>(null);
 
@@ -191,7 +187,9 @@ export const LiveSessionsView: React.FC<LiveSessionsViewProps> = ({
   // Live sessions filtering
   const liveSessionsList = sessions.filter((s) => s.status === 'LIVE');
   const upcomingSessionsList = sessions.filter((s) => s.status === 'SCHEDULED');
-  const pastSessionsList = sessions.filter((s) => s.status === 'ENDED' || s.status === 'CANCELLED');
+  const pastSessionsList = sessions.filter(
+    (s) => s.status === 'COMPLETED' || s.status === 'ENDED' || s.status === 'CANCELLED'
+  );
 
   const getDisplayedSessions = () => {
     let currentList =
@@ -266,12 +264,61 @@ export const LiveSessionsView: React.FC<LiveSessionsViewProps> = ({
   };
 
   // =========================================================================
-  // ACTIONS: JOIN, GO LIVE, END & CANCEL
+  // ACTIONS: REPAIR, START (GO LIVE), JOIN, END & CANCEL
   // =========================================================================
+  const handleRepairSessionMeet = async (session: LiveSessionItem): Promise<LiveSessionItem | null> => {
+    if (!isHostOrAdmin(session)) {
+      setMeetingError('Only the assigned host or platform administrator can repair this Google Meet conference.');
+      return null;
+    }
+
+    setRepairingSessionId(session.id);
+    setMeetingError(null);
+
+    try {
+      let tokenData = await acquireGoogleCalendarAccessToken(false);
+      setGoogleConnectedEmail(tokenData.email || getStoredGoogleCalendarEmail());
+
+      let repaired: LiveSessionItem;
+      try {
+        repaired = await sessionRoomService.repairGoogleMeetSessionAsync(session.id, tokenData.accessToken);
+      } catch (err: any) {
+        if (String(err?.message || '').toLowerCase().includes('expired') || String(err?.message || '').includes('401')) {
+          clearGoogleCalendarAccessToken();
+          tokenData = await acquireGoogleCalendarAccessToken(true);
+          setGoogleConnectedEmail(tokenData.email || getStoredGoogleCalendarEmail());
+          repaired = await sessionRoomService.repairGoogleMeetSessionAsync(session.id, tokenData.accessToken);
+        } else {
+          throw err;
+        }
+      }
+
+      const freshList = await sessionRoomService.syncSessionsFromBackend();
+      setSessions(freshList);
+
+      if (selectedSession && selectedSession.id === session.id) {
+        setSelectedSession(repaired);
+      }
+      if (newlyCreatedSession && newlyCreatedSession.id === session.id) {
+        setNewlyCreatedSession(repaired);
+      }
+
+      return repaired;
+    } catch (err: any) {
+      console.error('Failed to repair session Google Meet link:', err);
+      setMeetingError(
+        err?.message ||
+          'Unable to repair Google Meet link. Please authorize Google Calendar permissions when prompted.'
+      );
+      return null;
+    } finally {
+      setRepairingSessionId(null);
+    }
+  };
+
   const handleHostGoLive = async (session: LiveSessionItem) => {
     if (goingLiveSessionId) return;
 
-    const hostUser = currentUser || authService.getCurrentUser() || DEFAULT_ADMIN_USERS[0];
     if (!isHostOrAdmin(session)) {
       setMeetingError('Only the assigned host or platform admin has authorization to start this live session.');
       return;
@@ -281,89 +328,47 @@ export const LiveSessionsView: React.FC<LiveSessionsViewProps> = ({
     setMeetingError(null);
 
     try {
-      let targetMeetUrl = session.sessionUrl?.trim();
-      let targetEventId = session.googleEventId;
+      let activeSession = session;
 
-      // Check if real Google Meet link is already generated (reuse existing - no duplicate meetings)
-      const hasRealMeetUrl =
-        targetMeetUrl &&
-        targetMeetUrl.startsWith('https://meet.google.com/') &&
-        !targetMeetUrl.endsWith('/new');
-
-      if (!hasRealMeetUrl) {
-        // Needs Google Calendar authorization to create official conference
-        let tokenData;
-        try {
-          tokenData = await acquireGoogleCalendarAccessToken(false);
-          setGoogleConnectedEmail(tokenData.email);
-        } catch (authErr: any) {
-          console.error('Google Calendar authorization failed on Go Live:', authErr);
+      // If this session has no valid genuine Google Meet URL (e.g. legacy yvs-live-room),
+      // repair it in-place via official Google Calendar API — never open a fabricated URL or duplicate the session.
+      if (!isSessionMeetReady(activeSession)) {
+        const repaired = await handleRepairSessionMeet(activeSession);
+        if (!repaired || !isSessionMeetReady(repaired)) {
           setMeetingError(
-            authErr?.message ||
-              'Google Calendar access is required to generate the Google Meet room. Please approve permissions when prompted.'
+            'Cannot start session without a genuine Google Meet conference URL. Please authorize Google Calendar to repair this session.'
           );
           setGoingLiveSessionId(null);
           return;
         }
-
-        // Call backend to create official Google Meet via Google Calendar API
-        const created = await sessionRoomService.createGoogleMeetSessionAsync({
-          title: session.title,
-          subject: session.subject,
-          topic: session.topic || session.subject,
-          description: session.description || '',
-          hostName: hostUser.name || session.hostName,
-          hostEmail: tokenData.email || hostUser.email || session.hostEmail,
-          hostId: hostUser.id || session.hostId,
-          date: session.date,
-          startTime: session.startTime,
-          duration: session.duration,
-          audience: session.audience,
-          googleAccessToken: tokenData.accessToken,
-        });
-
-        targetMeetUrl = created.sessionUrl;
-        targetEventId = created.googleEventId;
+        activeSession = repaired;
       }
 
-      if (!targetMeetUrl || !targetMeetUrl.startsWith('http')) {
-        throw new Error('Valid Google Meet video URL was not found. Cannot launch live session.');
+      // Server-side host verification + strict Meet URL validation + LIVE state persistence
+      const started = await sessionRoomService.startLiveSessionAsync(activeSession.id);
+      const urlCheck = validateGenuineGoogleMeetUrl(started.meetingUrl);
+      if (!urlCheck.valid || !urlCheck.normalizedUrl) {
+        throw new Error(urlCheck.reason || 'Stored Google Meet URL failed verification. Cannot launch conference.');
       }
 
-      // Persist LIVE status to SQLite backend
-      await sessionRoomService.updateLiveSessionAsync(
-        session.id,
-        {
-          status: 'LIVE',
-          sessionUrl: targetMeetUrl,
-          googleEventId: targetEventId,
-        },
-        {
-          userId: hostUser.id,
-          userRole: hostUser.role,
-          userEmail: hostUser.email,
-        }
-      );
-
-      // Refresh session list from SQLite
       const freshList = await sessionRoomService.syncSessionsFromBackend();
-      setSessions(freshList && freshList.length > 0 ? freshList : sessionRoomService.getLiveSessions(true));
+      setSessions(freshList);
 
-      // Update selectedSession if opened
       if (selectedSession && selectedSession.id === session.id) {
-        setSelectedSession({
-          ...selectedSession,
-          status: 'LIVE',
-          sessionUrl: targetMeetUrl,
-          googleEventId: targetEventId,
-        });
+        setSelectedSession(started.session);
+      }
+      if (newlyCreatedSession && newlyCreatedSession.id === session.id) {
+        setNewlyCreatedSession(started.session);
       }
 
-      // Launch the genuine Google Meet conference in a new tab for host
-      window.open(targetMeetUrl, '_blank', 'noopener,noreferrer');
+      // Launch the genuine Google Meet conference returned from the database
+      window.open(urlCheck.normalizedUrl, '_blank', 'noopener,noreferrer');
     } catch (err: any) {
       console.error('Failed to go live:', err);
-      setMeetingError(err?.message || 'Failed to start live session. Please verify Google Calendar permissions.');
+      setMeetingError(
+        err?.message ||
+          'Failed to start live session. Verify that this session has a genuine Google Meet link.'
+      );
     } finally {
       setGoingLiveSessionId(null);
     }
@@ -443,45 +448,60 @@ export const LiveSessionsView: React.FC<LiveSessionsViewProps> = ({
     }
   };
 
-  const handleJoinLive = (session: LiveSessionItem) => {
+  const handleJoinLive = async (session: LiveSessionItem) => {
+    if (joiningSessionId) return;
+
     if (!currentUser) {
       onNavigate('login');
       return;
     }
 
-    const url = session.sessionUrl?.trim();
-    if (!url || (!url.startsWith('http://') && !url.startsWith('https://'))) {
-      setMeetingError('Meeting link is not available yet.');
-      setTimeout(() => setMeetingError(null), 4000);
+    if (!isAudienceAllowed(session)) {
+      setMeetingError('You are not authorized to access this live session.');
       return;
     }
 
-    // Record student participation
-    sessionRoomService.joinTarget(
-      {
-        id: currentUser.id,
-        name: currentUser.name,
-        email: currentUser.email,
-        college: currentUser.college,
-      },
-      { sessionId: session.id }
-    );
+    if (!isSessionMeetReady(session)) {
+      setMeetingError(
+        isHostOrAdmin(session)
+          ? 'This session does not have a valid Google Meet link yet. Click "Repair Google Meet" to generate a genuine conference.'
+          : 'This session does not have a valid Google Meet link yet. Please wait for the host to update the meeting.'
+      );
+      return;
+    }
 
-    // Open genuine Google Meet link
-    window.open(url, '_blank', 'noopener,noreferrer');
+    setJoiningSessionId(session.id);
+    setMeetingError(null);
+
+    try {
+      // Authorize join on backend, record participation, and fetch exact saved genuine Meet URL
+      const joined = await sessionRoomService.joinLiveSessionAsync(session.id);
+      const urlCheck = validateGenuineGoogleMeetUrl(joined.meetingUrl);
+      if (!urlCheck.valid || !urlCheck.normalizedUrl) {
+        throw new Error(urlCheck.reason || 'The meeting URL stored for this session is invalid.');
+      }
+
+      // Open the exact genuine Google Meet URL saved in the database
+      window.open(urlCheck.normalizedUrl, '_blank', 'noopener,noreferrer');
+    } catch (err: any) {
+      setMeetingError(err?.message || 'Unable to join live session. Meeting link may require repair.');
+    } finally {
+      setJoiningSessionId(null);
+    }
   };
 
-  // WhatsApp formatted invitation generator
+  // WhatsApp formatted invitation generator (always uses exact verified DB Meet URL)
   const getWhatsAppMessage = (session: LiveSessionItem) => {
-    const host = session.hostName || (currentUser?.name || 'YuvaSetu Academic Lead');
-    const email = session.hostEmail || (currentUser?.email || 'omtajane2806@gmail.com');
+    const host = session.hostName || currentUser?.name || 'YuvaSetu Host';
+    const email = session.hostEmail || currentUser?.email || '';
     const topicDisplay = session.topic ? `${session.subject} — ${session.topic}` : session.subject;
+    const hostLine = email ? `${host} (${email})` : host;
 
     return `🎓 *YuvaSetu Live Session Invitation*\n` +
       `━━━━━━━━━━━━━━━━━━━━\n` +
       `📌 *Title:* ${session.title}\n` +
       `📚 *Subject / Topic:* ${topicDisplay}\n` +
-      `👤 *Host:* ${host} (${email})\n` +
+      `👤 *Host:* ${hostLine}\n` +
       `📅 *Date & Time:* ${session.date} at ${session.startTime}\n` +
       `⏱️ *Duration:* ${session.duration}\n` +
       `👥 *Audience:* ${session.audience || 'All YuvaSetu Students'}\n` +
@@ -491,12 +511,22 @@ export const LiveSessionsView: React.FC<LiveSessionsViewProps> = ({
   };
 
   const handleShareWhatsApp = (session: LiveSessionItem) => {
+    if (!isSessionMeetReady(session)) {
+      setMeetingError(
+        'Cannot share via WhatsApp: this session does not have a valid Google Meet URL yet. Repair or generate a genuine Meet conference first.'
+      );
+      return;
+    }
     const text = getWhatsAppMessage(session);
     const whatsappUrl = `https://api.whatsapp.com/send?text=${encodeURIComponent(text)}`;
     window.open(whatsappUrl, '_blank', 'noopener,noreferrer');
   };
 
   const handleCopyInvitation = (session: LiveSessionItem) => {
+    if (!isSessionMeetReady(session)) {
+      setMeetingError('Cannot copy invitation: this session does not have a valid Google Meet URL yet.');
+      return;
+    }
     const text = getWhatsAppMessage(session);
     navigator.clipboard.writeText(text);
     setCopiedInvite(true);
@@ -504,21 +534,16 @@ export const LiveSessionsView: React.FC<LiveSessionsViewProps> = ({
   };
 
   const handleCopyMeetingLink = (url: string) => {
+    if (!validateGenuineGoogleMeetUrl(url).valid) {
+      setMeetingError('Cannot copy an invalid Google Meet URL. Please repair the session first.');
+      return;
+    }
     navigator.clipboard.writeText(url);
     setCopiedUrl(true);
     setTimeout(() => setCopiedUrl(false), 2500);
   };
 
-  // Generate a valid Google Meet link code
-  const handleGenerateMeetLink = () => {
-    const chars = 'abcdefghijklmnopqrstuvwxyz';
-    const randPart = (len: number) => Array.from({ length: len }, () => chars[Math.floor(Math.random() * chars.length)]).join('');
-    const code = `${randPart(3)}-${randPart(4)}-${randPart(3)}`;
-    setFormMeetingUrl(`https://meet.google.com/${code}`);
-    setFormError(null);
-  };
-
-  // Open Google Meet instant meeting in new tab
+  // Open Google Meet instant meeting in new tab (for admins creating a real meeting manually on Google Meet)
   const handleLaunchGoogleMeetNew = () => {
     window.open('https://meet.google.com/new', '_blank', 'noopener,noreferrer');
   };
@@ -538,12 +563,13 @@ export const LiveSessionsView: React.FC<LiveSessionsViewProps> = ({
     }
   };
 
-  // Open Create Session Modal with clean upcoming defaults
+  // Open Create Session Modal with clean upcoming defaults & fresh idempotency key
   const handleOpenCreateModal = () => {
     setFormError(null);
     setFormDate(new Date().toISOString().split('T')[0]);
     setFormStartTime(getDefaultTime());
     setFormMeetingUrl('');
+    setCreateIdempotencyKey(`live-meet-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`);
     setGoogleConnectedEmail(getStoredGoogleCalendarEmail());
     setShowCreateModal(true);
   };
@@ -621,7 +647,7 @@ export const LiveSessionsView: React.FC<LiveSessionsViewProps> = ({
 
         setSubmittingStatusText('Creating Real Google Meet via Calendar API...');
 
-        newSession = await sessionRoomService.createGoogleMeetSessionAsync({
+        const meetPayload = {
           title: trimmedTitle,
           subject: trimmedSubject,
           topic: formTopic.trim() || trimmedSubject,
@@ -635,26 +661,38 @@ export const LiveSessionsView: React.FC<LiveSessionsViewProps> = ({
           audience: formAudience,
           meetingPassword: formMeetingPassword.trim() || undefined,
           googleAccessToken: tokenData.accessToken,
-        });
+          idempotencyKey: createIdempotencyKey || undefined,
+        };
+
+        try {
+          newSession = await sessionRoomService.createGoogleMeetSessionAsync(meetPayload);
+        } catch (createErr: any) {
+          if (
+            String(createErr?.message || '').toLowerCase().includes('expired') ||
+            String(createErr?.message || '').includes('401')
+          ) {
+            clearGoogleCalendarAccessToken();
+            setSubmittingStatusText('Refreshing Google Calendar authorization...');
+            tokenData = await acquireGoogleCalendarAccessToken(true);
+            setGoogleConnectedEmail(tokenData.email);
+            newSession = await sessionRoomService.createGoogleMeetSessionAsync({
+              ...meetPayload,
+              hostEmail: tokenData.email || hostEmail,
+              googleAccessToken: tokenData.accessToken,
+            });
+          } else {
+            throw createErr;
+          }
+        }
       } else {
-        // Manual Google Meet URL
+        // Manual Genuine Google Meet URL — strictly validated
         const trimmedUrl = formMeetingUrl.trim();
-        if (!trimmedUrl) {
+        const urlValidation = validateGenuineGoogleMeetUrl(trimmedUrl);
+        if (!urlValidation.valid || !urlValidation.normalizedUrl) {
           setFormError(
-            'Meeting URL is required in manual mode. Please enter an active Google Meet URL or switch to Automatic Google Meet Creation.'
+            urlValidation.reason ||
+              'Please enter a genuine Google Meet URL (https://meet.google.com/xxx-yyyy-zzz) or use Official Google Calendar API.'
           );
-          setIsSubmitting(false);
-          return;
-        }
-
-        if (!trimmedUrl.startsWith('http://') && !trimmedUrl.startsWith('https://')) {
-          setFormError('Meeting URL must begin with https:// or http://.');
-          setIsSubmitting(false);
-          return;
-        }
-
-        if (!trimmedUrl.toLowerCase().includes('meet.google.com') && !trimmedUrl.toLowerCase().includes('google.com')) {
-          setFormError('Please enter a valid Google Meet URL (e.g. https://meet.google.com/xxx-yyyy-zzz).');
           setIsSubmitting(false);
           return;
         }
@@ -674,7 +712,7 @@ export const LiveSessionsView: React.FC<LiveSessionsViewProps> = ({
           duration: formDuration,
           audience: formAudience,
           meetingPassword: formMeetingPassword.trim() || undefined,
-          sessionUrl: trimmedUrl,
+          sessionUrl: urlValidation.normalizedUrl,
           status: 'SCHEDULED',
           isPublished: true,
           tags: [trimmedSubject, 'Live Class', 'Google Meet'],
@@ -1942,36 +1980,68 @@ export const LiveSessionsView: React.FC<LiveSessionsViewProps> = ({
                 </div>
 
                 {/* Actual Google Meet Link Container */}
-                <div className="p-4 rounded-2xl bg-slate-950 border border-cyan-500/40 space-y-2.5">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
-                      <Video className="w-3.5 h-3.5 text-cyan-400" /> Genuine Google Meet Video Link
-                    </span>
-                    <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400 text-[10px] font-bold flex items-center gap-1 border border-emerald-500/30">
-                      <CheckCircle2 className="w-3 h-3" /> Official Meeting
-                    </span>
-                  </div>
-                  <div className="p-2.5 rounded-xl bg-slate-900 border border-slate-800 font-mono text-xs text-cyan-300 break-all select-all flex items-center justify-between gap-2">
-                    <span className="font-bold">{currentItem.sessionUrl}</span>
-                    <button
-                      onClick={() => handleCopyMeetingLink(currentItem.sessionUrl)}
-                      className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white shrink-0 cursor-pointer"
-                      title="Copy Link"
-                    >
-                      {copiedUrl ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
-                    </button>
-                  </div>
-                  {currentItem.googleEventId && (
-                    <div className="flex items-center justify-between text-[11px] text-slate-400 pt-1 border-t border-slate-800/80">
-                      <span className="flex items-center gap-1 text-slate-500">
-                        <Calendar className="w-3 h-3 text-cyan-400" /> Google Calendar Event ID:
+                {isSessionMeetReady(currentItem) ? (
+                  <div className="p-4 rounded-2xl bg-slate-950 border border-cyan-500/40 space-y-2.5">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
+                        <Video className="w-3.5 h-3.5 text-cyan-400" /> Genuine Google Meet Video Link
                       </span>
-                      <span className="font-mono text-[10px] text-slate-300 bg-slate-900 px-2 py-0.5 rounded border border-slate-800">
-                        {currentItem.googleEventId}
+                      <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400 text-[10px] font-bold flex items-center gap-1 border border-emerald-500/30">
+                        <CheckCircle2 className="w-3 h-3" />{' '}
+                        {currentItem.googleEventId ? 'Official Calendar Meet' : 'Verified Meet Link'}
                       </span>
                     </div>
-                  )}
-                </div>
+                    <div className="p-2.5 rounded-xl bg-slate-900 border border-slate-800 font-mono text-xs text-cyan-300 break-all select-all flex items-center justify-between gap-2">
+                      <span className="font-bold">{currentItem.sessionUrl}</span>
+                      <button
+                        onClick={() => handleCopyMeetingLink(currentItem.sessionUrl)}
+                        className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white shrink-0 cursor-pointer"
+                        title="Copy Link"
+                      >
+                        {copiedUrl ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                      </button>
+                    </div>
+                    {currentItem.googleEventId && (
+                      <div className="flex items-center justify-between text-[11px] text-slate-400 pt-1 border-t border-slate-800/80">
+                        <span className="flex items-center gap-1 text-slate-500">
+                          <Calendar className="w-3 h-3 text-cyan-400" /> Google Calendar Event ID:
+                        </span>
+                        <span className="font-mono text-[10px] text-slate-300 bg-slate-900 px-2 py-0.5 rounded border border-slate-800">
+                          {currentItem.googleEventId}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <div className="p-4 rounded-2xl bg-amber-950/50 border border-amber-500/50 space-y-3">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[10px] font-bold text-amber-300 uppercase tracking-wider flex items-center gap-1.5">
+                        <AlertCircle className="w-3.5 h-3.5 text-amber-400" /> Meeting Link Requires Repair
+                      </span>
+                      <span className="px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 text-[10px] font-bold border border-amber-500/30">
+                        {currentItem.conferenceStatus || 'NEEDS_REPAIR'}
+                      </span>
+                    </div>
+                    <p className="text-xs text-amber-100/90 leading-relaxed">
+                      This session does not have a valid Google Meet conference URL from Google Calendar API.
+                      {isHostOrAdmin(currentItem)
+                        ? ' Click below to generate a genuine Google Meet link while preserving all session details and participants.'
+                        : ' Please wait for the session host to generate a valid meeting link.'}
+                    </p>
+                    {isHostOrAdmin(currentItem) && (
+                      <button
+                        type="button"
+                        disabled={repairingSessionId === currentItem.id}
+                        onClick={() => handleRepairSessionMeet(currentItem)}
+                        className="w-full py-2.5 px-4 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-black transition-all cursor-pointer disabled:opacity-50"
+                      >
+                        {repairingSessionId === currentItem.id
+                          ? 'Generating Genuine Google Meet Conference...'
+                          : 'Repair Session & Generate Genuine Google Meet'}
+                      </button>
+                    )}
+                  </div>
+                )}
 
                 {/* Action Buttons: Go Live, Open Google Meet, End, Cancel, Share on WhatsApp, Copy Invite */}
                 <div className="space-y-3 pt-2">

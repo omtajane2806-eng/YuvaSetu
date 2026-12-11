@@ -497,15 +497,12 @@ export const AdminProfilePhotoCropModal: React.FC<AdminProfilePhotoCropModalProp
               className="p-8 sm:p-10 rounded-3xl bg-slate-950/80 border-2 border-dashed border-slate-700 hover:border-cyan-500/70 transition-all cursor-pointer flex flex-col items-center justify-center text-center space-y-4 group hover:bg-slate-900/50"
             >
               <div className="relative">
-                {currentProfileImage ? (
-                  <img
-                    src={currentProfileImage}
-                    alt={adminName}
-                    className="w-20 h-20 rounded-full object-cover border-2 border-rose-400 shadow-xl mx-auto"
-                  />
-                ) : (
-                  <UserInitialsBadge name={adminName} role="admin" size="xl" />
-                )}
+                <UserInitialsBadge
+                  name={adminName}
+                  role="admin"
+                  size="xl"
+                  profileImage={currentProfileImage}
+                />
                 <div className="absolute -bottom-1 -right-1 p-2 rounded-full bg-cyan-500 text-slate-950 shadow-lg group-hover:scale-110 transition-transform">
                   <Upload className="w-4 h-4 font-black" />
                 </div>
